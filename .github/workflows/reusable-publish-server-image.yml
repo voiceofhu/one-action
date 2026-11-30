@@ -74,6 +74,9 @@ jobs:
     name: Build and push ${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
+    outputs:
+      amd64_digest: ${{ matrix.arch == 'amd64' && steps.build_image.outputs.digest || '' }}
+      arm64_digest: ${{ matrix.arch == 'arm64' && steps.build_image.outputs.digest || '' }}
     strategy:
       matrix:
         include:
@@ -161,6 +164,7 @@ jobs:
           password: ${{ secrets.package_write_token }}
 
       - name: Build and push architecture image
+        id: build_image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: backend
@@ -218,27 +222,45 @@ jobs:
         shell: bash
         env:
           ACTION_SHA: ${{ inputs.action_sha }}
+          AMD64_DIGEST: ${{ needs.build.outputs.amd64_digest }}
+          ARM64_DIGEST: ${{ needs.build.outputs.arm64_digest }}
           BACKEND_SHA: ${{ inputs.backend_sha }}
           IMAGE: ${{ inputs.image }}
           VERSION: ${{ inputs.version }}
           WEB_SHA: ${{ inputs.web_sha }}
         run: |
           set -Eeuo pipefail
+          : "${AMD64_DIGEST:?missing digest from the amd64 build}" "${ARM64_DIGEST:?missing digest from the arm64 build}"
           image="$IMAGE:$VERSION"
           candidate="$IMAGE:build-$BACKEND_SHA-$WEB_SHA-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
 
+          # GHCR can briefly return not found just after an index is pushed.
+          inspect_image() {
+            local attempt output
+            for attempt in 1 2 3 4 5; do
+              if output="$(docker buildx imagetools inspect "$@")"; then
+                printf '%s\n' "$output"
+                return 0
+              fi
+              if [[ "$attempt" == 5 ]]; then
+                return 1
+              fi
+              sleep 2
+            done
+          }
+
           fingerprint() {
-            docker buildx imagetools inspect --raw "$1" |
+            inspect_image --raw "$1" |
               jq -er '[.manifests[] | select(.platform.os == "linux" and (.platform.architecture == "amd64" or .platform.architecture == "arm64")) | "\(.platform.architecture)=\(.digest)"] | sort | if length == 2 then join(",") else error("expected two Linux architectures") end'
           }
 
           docker buildx imagetools create \
             --tag "$candidate" \
-            "$candidate-amd64" \
-            "$candidate-arm64"
+            "$IMAGE@$AMD64_DIGEST" \
+            "$IMAGE@$ARM64_DIGEST"
           candidate_fingerprint="$(fingerprint "$candidate")"
           if docker buildx imagetools inspect "$image" >/dev/null 2>&1; then
-            docker buildx imagetools inspect --raw "$image" |
+            inspect_image --raw "$image" |
               jq -e \
                 --arg action "$ACTION_SHA" \
                 --arg backend "$BACKEND_SHA" \
@@ -259,6 +281,6 @@ jobs:
               "$candidate"
             [[ "$(fingerprint "$image")" == "$candidate_fingerprint" ]]
           fi
-          digest="$(docker buildx imagetools inspect "$image" --format '{{json .Manifest}}' | jq -r '.digest')"
+          digest="$(inspect_image "$image" --format '{{json .Manifest}}' | jq -r '.digest')"
           printf 'digest=%s\n' "$digest" >>"$GITHUB_OUTPUT"
           printf 'image_ref=%s@%s\n' "$image" "$digest" >>"$GITHUB_OUTPUT"

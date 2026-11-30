@@ -431,27 +431,70 @@ jobs:
           body="$APP_TITLE source: $APP_REPOSITORY@$APP_SHA"
           [[ -z "$WEB_REPOSITORY" ]] || body+=$'\n'"Bundled web: $WEB_REPOSITORY@$WEB_SHA"
           [[ -z "$CORE_REPOSITORY" ]] || body+=$'\n'"Shared core module: $CORE_REPOSITORY@$CORE_SHA"
-          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          request_error="$RUNNER_TEMP/$RELEASE_PREFIX-release.err"
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>"$request_error"; then
             echo "Release $RELEASE_TAG already exists; refusing to mutate it." >&2
             exit 1
-          fi
-          tag_file="$RUNNER_TEMP/$RELEASE_PREFIX-tag.json"
-          tag_error="$RUNNER_TEMP/$RELEASE_PREFIX-tag.err"
-          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" >"$tag_file" 2>"$tag_error"; then
-            jq -e --arg sha "$GITHUB_SHA" \
-              '.object.type == "commit" and .object.sha == $sha' "$tag_file" >/dev/null
-          elif jq -e '.status == "404" or .status == 404' "$tag_file" >/dev/null; then
-            echo "Release tag $RELEASE_TAG does not exist yet; creating it."
-            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
-              -f ref="refs/tags/$RELEASE_TAG" -f sha="$GITHUB_SHA" >"$tag_file"
-          else
-            cat "$tag_error" >&2
-            echo 'Unable to verify App release tag; refusing to publish.' >&2
+          elif [[ "$(cat "$request_error")" != 'release not found' ]]; then
+            echo "Release lookup failed for $RELEASE_TAG; refusing to publish." >&2
+            cat "$request_error" >&2
             exit 1
           fi
-          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" >"$tag_file"
-          jq -e --arg sha "$GITHUB_SHA" \
-            '.object.type == "commit" and .object.sha == $sha' "$tag_file" >/dev/null
+          tag_ref="refs/tags/$RELEASE_TAG"
+          tag_endpoint="repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG"
+          tag_file="$RUNNER_TEMP/$RELEASE_PREFIX-tag.json"
+
+          read_tag() {
+            gh api "$tag_endpoint" >"$tag_file" 2>"$request_error"
+          }
+
+          tag_not_found() {
+            jq -e '.status == "404" or .status == 404' "$tag_file" >/dev/null
+          }
+
+          verify_tag() {
+            local stage=$1
+            if ! jq -e --arg sha "$GITHUB_SHA" \
+              '.object.type == "commit" and .object.sha == $sha' "$tag_file" >/dev/null; then
+              echo "$stage: $tag_ref must point to commit $GITHUB_SHA." >&2
+              jq -c '{ref, object}' "$tag_file" >&2
+              return 1
+            fi
+            printf '%s: %s points to %s.\n' "$stage" "$tag_ref" "$GITHUB_SHA"
+          }
+
+          if read_tag; then
+            verify_tag 'Found existing release tag'
+          elif tag_not_found; then
+            echo "Creating $tag_ref at $GITHUB_SHA."
+            if ! gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f ref="$tag_ref" -f sha="$GITHUB_SHA" >"$tag_file" 2>"$request_error"; then
+              echo "Create release tag failed (POST git/refs) for $tag_ref." >&2
+              cat "$request_error" >&2
+              exit 1
+            fi
+            verify_tag 'Created release tag'
+
+            # gh release create --verify-tag also needs the new tag to be readable.
+            for attempt in 1 2 3 4 5; do
+              if read_tag; then
+                verify_tag 'Read back release tag'
+                break
+              fi
+              if [[ "$attempt" == 5 ]] || ! tag_not_found; then
+                echo "Read-back failed (GET git/ref) after creating $tag_ref, attempt $attempt/5." >&2
+                cat "$request_error" >&2
+                exit 1
+              fi
+              echo "Read-back returned HTTP 404 for $tag_ref; retrying in ${attempt}s."
+              sleep "$attempt"
+            done
+          else
+            echo "Release tag lookup failed (GET git/ref) for $tag_ref." >&2
+            cat "$request_error" >&2
+            exit 1
+          fi
+          echo "Publishing GitHub Release assets for $RELEASE_TAG."
           gh release create "$RELEASE_TAG" release-assets/* \
             --repo "$GITHUB_REPOSITORY" \
             --verify-tag \

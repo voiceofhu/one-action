@@ -239,7 +239,7 @@ cat >"$test_dir/bin/gh" <<'SCRIPT'
 set -Eeuo pipefail
 printf '%s\n' "$*" >>"$API_LOG"
 case "$1 $2" in
-  'release view') exit 1 ;;
+  'release view') printf '%s\n' 'release not found' >&2; exit 1 ;;
   'release create')
     [[ " $* " == *' --verify-tag '* && " $* " == *' --latest=false '* ]] || exit 1
     [[ "$3" == "$RELEASE_TAG" ]] || exit 1

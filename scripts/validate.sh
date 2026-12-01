@@ -5,6 +5,7 @@ PROJECT_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 scope=${1:-all}
 test_args=()
 cache_file=
+component=
 
 case "$scope" in
   all)
@@ -267,7 +268,7 @@ while IFS= read -r workflow; do
 done < <(printf '%s\n' "${active_workflows[@]/#/$PROJECT_ROOT/.github/workflows/}")
 
 for test_script in "${active_tests[@]}"; do
-  bash "$test_script" ${test_args[@]+"${test_args[@]}"}
+  PRODUCT_CONTRACT_COMPONENT="$component" bash "$test_script" ${test_args[@]+"${test_args[@]}"}
 done
 if [[ "$run_node_check" == true ]]; then
   make --no-print-directory -C "$PROJECT_ROOT" node-check

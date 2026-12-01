@@ -27,6 +27,7 @@ ruby -ryaml -e '
   workflows = "#{root}/.github/workflows"
   load = ->(file) { YAML.safe_load(File.read("#{workflows}/#{file}"), aliases: true) }
 
+  component_filter = ENV.fetch("PRODUCT_CONTRACT_COMPONENT", "")
   entries = {
     "server" => {
       reusable: "reusable-deploy-server.yml",
@@ -56,6 +57,7 @@ ruby -ryaml -e '
   ARGV.each do |entry|
     product, runtime = entry.split(":", 2)
     entries.each do |component, contract|
+      next unless component_filter.empty? || component == component_filter
       contract = image_web if component == "web" && runtime == "next"
       contract = next_server if component == "server" && runtime == "next"
       file = "#{product}-#{component}.yml"
@@ -86,6 +88,9 @@ ruby -ryaml -e '
       end
     end
   end
+
+  # Cross-workflow comparisons belong to the full contract suite.
+  exit unless component_filter.empty?
 
   server = load.("reusable-deploy-server.yml")
   jobs = server.fetch("jobs")
@@ -146,4 +151,4 @@ ruby -ryaml -e '
     jobs.fetch("deploy").fetch("needs") == %w[prepare publish]
 ' "$PROJECT_ROOT" "${products[@]}"
 
-printf 'Product manifest and %s entry workflow pairs are consistent.\n' "${#products[@]}"
+printf 'Product manifest and %s release entries are consistent.\n' "${#products[@]}"

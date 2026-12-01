@@ -20,6 +20,7 @@ env:
   RELEASE_ASSETS: >-
     SHA256SUMS SHA256SUMS.rsa.sig SHA256SUMS.sig
     one-node-darwin-amd64 one-node-darwin-arm64
+    one-node-licenses.tar.gz
     one-node-linux-amd64 one-node-linux-arm64
     one-node-windows-amd64.exe one-node-windows-arm64.exe
 
@@ -33,7 +34,7 @@ jobs:
       node_sha: ${{ steps.source.outputs.node_sha }}
       core_sha: ${{ steps.source.outputs.core_sha }}
       action_sha: ${{ steps.source.outputs.action_sha }}
-      xray_version: ${{ steps.source.outputs.xray_version }}
+      anytls_version: ${{ steps.source.outputs.anytls_version }}
       hysteria_version: ${{ steps.source.outputs.hysteria_version }}
     steps:
       - name: Checkout exact Action
@@ -157,7 +158,7 @@ jobs:
             org.opencontainers.image.source=https://github.com/voiceofhu/one-node-node
             org.opencontainers.image.revision=${{ needs.prepare.outputs.node_sha }}
             org.opencontainers.image.version=${{ needs.prepare.outputs.version }}
-            io.one-node.xray.version=${{ needs.prepare.outputs.xray_version }}
+            io.one-node.anytls.version=${{ needs.prepare.outputs.anytls_version }}
             io.one-node.hysteria.version=${{ needs.prepare.outputs.hysteria_version }}
             io.one-node.core.revision=${{ needs.prepare.outputs.core_sha }}
           provenance: false
@@ -345,13 +346,31 @@ jobs:
           sparse-checkout: node
           sparse-checkout-cone-mode: false
 
+      - name: Checkout exact Node notices
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: voiceofhu/one-node-node
+          ref: ${{ needs.prepare.outputs.node_sha }}
+          path: node-notices
+          token: ${{ secrets.GH_TOKEN }}
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: |
+            NOTICE
+            DEPENDENCIES.md
+            licenses
+          sparse-checkout-cone-mode: false
+
       - name: Create release checksums
         shell: bash
         run: |
           set -Eeuo pipefail
           binaries=(one-node-darwin-amd64 one-node-darwin-arm64 one-node-linux-amd64 one-node-linux-arm64
             one-node-windows-amd64.exe one-node-windows-arm64.exe)
-          (cd dist && chmod 0755 "${binaries[@]}" && sha256sum "${binaries[@]}" >SHA256SUMS)
+          tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
+            -C node-notices -cf - NOTICE DEPENDENCIES.md licenses |
+            gzip -n >dist/one-node-licenses.tar.gz
+          (cd dist && chmod 0755 "${binaries[@]}" && sha256sum "${binaries[@]}" one-node-licenses.tar.gz >SHA256SUMS)
 
       # SHA256SUMS lists the binaries plus every installer file at the release
       # commit; nodes refuse a release whose SHA256SUMS.sig (Ed25519) or, on
@@ -382,9 +401,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           NODE_SHA: ${{ needs.prepare.outputs.node_sha }}
+          CORE_SHA: ${{ needs.prepare.outputs.core_sha }}
           ACTION_SHA: ${{ needs.prepare.outputs.action_sha }}
           RELEASE_TAG: one-node-v${{ needs.prepare.outputs.version }}
-          XRAY_VERSION: ${{ needs.prepare.outputs.xray_version }}
+          ANYTLS_VERSION: ${{ needs.prepare.outputs.anytls_version }}
           HYSTERIA_VERSION: ${{ needs.prepare.outputs.hysteria_version }}
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
@@ -398,8 +418,8 @@ jobs:
           fi
           read -r -a assets <<<"$RELEASE_ASSETS"
           expected_assets="$(printf '%s\n' "${assets[@]}")"
-          notes="$(printf 'Node source: voiceofhu/one-node-node@%s\nData plane: Xray-core %s + Hysteria2 core %s\nDocker image: ghcr.io/voiceofhu/one-node:%s' \
-            "$NODE_SHA" "$XRAY_VERSION" "$HYSTERIA_VERSION" "$VERSION")"
+          notes="$(printf 'Node source: https://github.com/voiceofhu/one-node-node/tree/%s\nShared source: https://github.com/voiceofhu/one-node-core/tree/%s\nData plane: OnLink + AnyTLS %s + Hysteria2 %s\nDocker image: ghcr.io/voiceofhu/one-node:%s' \
+            "$NODE_SHA" "$CORE_SHA" "$ANYTLS_VERSION" "$HYSTERIA_VERSION" "$VERSION")"
 
           verify_assets() {
             local directory=$1

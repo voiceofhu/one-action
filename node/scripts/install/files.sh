@@ -76,7 +76,7 @@ write_native_source() {
 	esac
 	# A monitor node listens on nothing: it keeps only the raw socket for its
 	# ICMP probe and does not wait for the port manager.
-	unit_description="One Node runtime (Xray-core + Hysteria2)"
+	unit_description="One Node runtime (OnLink + AnyTLS + Hysteria2)"
 	unit_after="network-online.target one-node-firewall.path"
 	unit_capabilities="CAP_NET_ADMIN CAP_NET_BIND_SERVICE CAP_NET_RAW"
 	if node_role_is_monitor; then

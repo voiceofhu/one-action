@@ -66,7 +66,7 @@ canonical_path() {
 
 show_help() {
 	printf '%s\n' \
-		"Install the One Node data plane (Xray-core + Hysteria2) or a monitor-only node." \
+		"Install the One Node data plane (OnLink + AnyTLS + Hysteria2) or a monitor-only node." \
 		"" \
 		"Usage: install.sh --mode <native|docker> [--role <proxy|monitor>] [--reset]" \
 		"" \

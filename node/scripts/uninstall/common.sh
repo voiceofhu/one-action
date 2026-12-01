@@ -37,7 +37,7 @@ die() {
 
 show_help() {
 	printf '%s\n' \
-		"Uninstall the One Node runtime (Xray-core + Hysteria2)." \
+		"Uninstall the One Node runtime." \
 		"" \
 		"Usage: uninstall.sh [--mode <native|docker>]" \
 		"" \

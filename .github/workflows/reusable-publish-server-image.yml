@@ -163,6 +163,43 @@ jobs:
           username: ${{ steps.registry.outputs.login }}
           password: ${{ secrets.package_write_token }}
 
+      - name: Checkout cache tooling
+        continue-on-error: true
+        if: inputs.backend_repository == 'voiceofhu/one-mail-backend'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.action_sha }}
+          path: action
+          sparse-checkout: scripts/github
+          persist-credentials: false
+
+      - name: Install ORAS for Mail dependency caching
+        if: inputs.backend_repository == 'voiceofhu/one-mail-backend'
+        continue-on-error: true
+        uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
+
+      - name: Resolve private Mail cache
+        id: cache
+        if: inputs.backend_repository == 'voiceofhu/one-mail-backend'
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.package_write_token }}
+          CACHE_PLATFORM: ${{ matrix.arch }}
+        run: bash action/scripts/github/compiler-cache.sh mail
+
+      - name: Warm Cargo dependency layer
+        if: steps.cache.outputs.ref != ''
+        continue-on-error: true
+        shell: bash
+        env:
+          CACHE_REF: ${{ steps.cache.outputs.ref }}
+          DOCKERFILE: ${{ inputs.dockerfile }}
+        run: |
+          docker buildx build --file "backend/$DOCKERFILE" --target dependencies \
+            --cache-from "type=registry,ref=$CACHE_REF" --cache-to "type=registry,ref=$CACHE_REF,mode=max" \
+            --output type=cacheonly backend
+
       - name: Build and push architecture image
         id: build_image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0

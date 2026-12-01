@@ -97,7 +97,7 @@ verify_checkout Core "$ONE_NODE_CORE_DIR" "$ONE_NODE_CORE_REPOSITORY" "$ONE_NODE
 # shellcheck disable=SC2154 # set by verify_checkout (scripts/lib/checkout.sh)
 core_ref=$checkout_sha
 
-make --no-print-directory -C "$ONE_NODE_DIR" verify-upgrade \
+make --no-print-directory -C "$ONE_NODE_DIR" fmt-check test-all test-e2e \
   ONE_NODE_VERSION="$VERSION" \
   ONE_NODE_COMMIT="$node_ref"
 

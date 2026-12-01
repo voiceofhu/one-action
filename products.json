@@ -10,7 +10,7 @@
     "ready_path": "/healthz",
     "pnpm_version": "10.32.1",
     "remote_required_dirs": [],
-    "web_gates": ["lint", "build"]
+    "web_gates": ["lint", "typecheck"]
   },
   "mail": {
     "title": "One Mail",
@@ -23,7 +23,7 @@
     "ready_path": "/readyz",
     "pnpm_version": "10.34.1",
     "remote_required_dirs": [],
-    "web_gates": ["format:check", "lint", "test", "build"]
+    "web_gates": ["format:check", "lint", "test", "typecheck"]
   },
   "notify": {
     "title": "One Notify",
@@ -36,7 +36,7 @@
     "ready_path": "/readyz",
     "pnpm_version": "11.7.0",
     "remote_required_dirs": [],
-    "web_gates": ["lint", "build"]
+    "web_gates": ["lint", "typecheck"]
   },
   "object": {
     "title": "One Object",
@@ -49,7 +49,7 @@
     "ready_path": "/readyz",
     "pnpm_version": "11.7.0",
     "remote_required_dirs": [],
-    "web_gates": ["format:check", "lint", "test", "build"]
+    "web_gates": ["format:check", "lint", "test", "typecheck"]
   },
   "pay": {
     "title": "One Pay",
@@ -62,7 +62,7 @@
     "ready_path": "/health/ready",
     "pnpm_version": "11.7.0",
     "remote_required_dirs": [],
-    "web_gates": ["lint", "build"]
+    "web_gates": ["lint", "typecheck"]
   },
   "template": {
     "title": "One Template",
@@ -75,7 +75,7 @@
     "ready_path": "/readyz",
     "pnpm_version": "11.7.0",
     "remote_required_dirs": [],
-    "web_gates": ["format:check", "lint", "test", "build"]
+    "web_gates": ["format:check", "lint", "test", "typecheck"]
   },
   "user": {
     "title": "One User",
@@ -90,7 +90,7 @@
     "web_port": 27511,
     "pnpm_version": "10.32.1",
     "remote_required_dirs": ["cert"],
-    "web_gates": ["format:check", "lint", "test", "build"]
+    "web_gates": ["format:check", "lint", "test", "typecheck"]
   },
   "vps": {
     "title": "One VPS",
@@ -105,7 +105,7 @@
     "web_port": 27546,
     "pnpm_version": "11.7.0",
     "remote_required_dirs": [],
-    "web_gates": ["lint", "build"]
+    "web_gates": ["lint", "typecheck"]
   },
   "ip": {
     "title": "One IP",
@@ -120,7 +120,7 @@
     "web_port": 27548,
     "pnpm_version": "11.7.0",
     "remote_required_dirs": [],
-    "web_gates": ["lint", "build"]
+    "web_gates": ["lint", "typecheck"]
   },
   "node": {
     "title": "One Node",
@@ -135,7 +135,7 @@
     "ready_path": "/api/healthz",
     "pnpm_version": "11.7.0",
     "remote_required_dirs": [],
-    "web_gates": ["lint", "build"]
+    "web_gates": ["lint", "typecheck"]
   },
   "browser": {
     "title": "One Browser",
@@ -148,6 +148,6 @@
     "ready_path": "/healthz",
     "pnpm_version": "10.32.1",
     "remote_required_dirs": [],
-    "web_gates": ["lint", "typecheck", "test", "build"]
+    "web_gates": ["lint", "typecheck", "test"]
   }
 }

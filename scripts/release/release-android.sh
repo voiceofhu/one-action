@@ -181,8 +181,8 @@ trap 'rm -f "$existing"; restore_app' EXIT
 (cd -- "$app_dir" && node scripts/update-version.mjs "$VERSION" >/dev/null)
 apk="$app_dir/$APP_ANDROID_APK"
 rm -f -- "$apk"
-printf 'Building the signed APK (make android-release)...\n' >&2
-make -C "$app_dir" android-release "JAVA_HOME=$java_home"
+printf 'Building the signed APK (make android-release-apk)...\n' >&2
+make -C "$app_dir" android-release-apk "JAVA_HOME=$java_home"
 [[ -f "$apk" ]] || die "build did not produce $APP_ANDROID_APK"
 
 JAVA_HOME="$java_home" "$build_tools/apksigner" verify --min-sdk-version 26 "$apk" ||

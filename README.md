@@ -81,15 +81,15 @@ Environment `one-<key>-prod`、部署目录 `/opt/one-<key>`、容器/Compose �
 
 | 产品 | Backend 仓库 | 端口 / readiness | 公网地址 | 部署目录额外要求 | 本地 Web 检查 |
 | --- | --- | --- | --- | --- | --- |
-| user | `one-user-backend` | `27510/readyz` | `https://oa.aicbe.com` | `cert/` | format:check、lint、test、build |
-| object | `one-object-server` | `27525/readyz` | `https://object.aicbe.com` | — | format:check、lint、test、build |
-| notify | `one-notify-server` | `27520/readyz` | `https://notify.aicbe.com` | — | lint、build |
-| pay | `one-pay-server` | `27521/health/ready` | `https://pay.aicbe.com` | — | lint、build |
-| vps | `one-vps-server` | `27545/readyz` | `https://vps.aicbe.com` | — | lint、build |
-| ip | `one-ip-server` | `27547/readyz` | `https://ipwhere.net` | — | lint、build |
-| amz | `one-amz-server` | `27512/healthz` | `https://amz.aicbe.com` | — | lint、build |
-| mail | `one-mail-backend` | `27540/readyz` | `https://mail.aicbe.com` | — | format:check、lint、test、build |
-| template | `one-template-server` | `27543/readyz` | `https://tpl.aicbe.com` | — | format:check、lint、test、build |
+| user | `one-user-backend` | `27510/readyz` | `https://oa.aicbe.com` | `cert/` | format:check、lint、test、typecheck |
+| object | `one-object-server` | `27525/readyz` | `https://object.aicbe.com` | — | format:check、lint、test、typecheck |
+| notify | `one-notify-server` | `27520/readyz` | `https://notify.aicbe.com` | — | lint、typecheck |
+| pay | `one-pay-server` | `27521/health/ready` | `https://pay.aicbe.com` | — | lint、typecheck |
+| vps | `one-vps-server` | `27545/readyz` | `https://vps.aicbe.com` | — | lint、typecheck |
+| ip | `one-ip-server` | `27547/readyz` | `https://ipwhere.net` | — | lint、typecheck |
+| amz | `one-amz-server` | `27512/healthz` | `https://amz.aicbe.com` | — | lint、typecheck |
+| mail | `one-mail-backend` | `27540/readyz` | `https://mail.aicbe.com` | — | format:check、lint、test、typecheck |
+| template | `one-template-server` | `27543/readyz` | `https://tpl.aicbe.com` | — | format:check、lint、test、typecheck |
 
 各 Backend 仓库提供 `deploy/docker/Dockerfile` 与 `deploy/docker/docker-compose.yml`；Compose 服务名为
 `<key>`，镜像内 Web 位于 `/opt/one-<key>/web-dist`，运行时从挂载的 `/opt/one-<key>/web/current` 托管。
@@ -187,7 +187,7 @@ make deploy-node-apk DRY_RUN=true     # 只看计划
 
 `scripts/release/release-android.sh` 要求 one-action 与 `origin/main` 一致、客户端仓库干净且已推送（与
 `deploy-<key>-app` 相同），Release `one-<key>-android-v<version>` 不存在，再在工作区写入版本、运行客户端的
-`make android-release`（需 JDK 17、Android SDK/NDK、Rust Android target），用 `apksigner verify` 校验签名、
+`make android-release-apk`（需 JDK 17、Android SDK/NDK、Rust Android target），用 `apksigner verify` 校验签名、
 `aapt2` 校验 `versionName`。通过后（`stamp_source` 时）提交并推送版本，再用本机 `gh` 在 one-action 上创建绑定当前
 Action SHA 的 Release。One Node 发布 `one-node-android-<version>.apk`、`SHA256SUMS`、APK 的 minisign
 签名和 `android.json` 更新清单。宣传页的 Android 下载入口和应用内更新都从 One Node 后端读取新版本。
@@ -294,21 +294,21 @@ make node-bundle-installers
 每个范围都会对相关 workflow 运行 actionlint（含 shellcheck）和 zizmor 离线安全审计；
 规则例外分别记录在 `.github/actionlint.yaml` 和 `.github/zizmor.yml`，单个步骤的例外使用
 `# zizmor: ignore[...]` 注释并写明原因。
-`make validate-<key>`（user、object、notify、pay、template、vps、ip、amz、mail、node、browser 及其 `-web`）检查共享的 Server/Web 发布实现，
-对 `products.json` 中每个产品实跑发布与部署测试，不运行 One Node 生命周期 fixture。
+`make validate-<key>`（user、object、notify、pay、template、vps、ip、amz、mail、node、browser 及其 `-web`）按产品、Server 或 Web 入口以及 Web 运行方式，运行相应的发布和回滚测试。
+Server/Web 发布会在本机复用同一干净 Action 提交、范围和工具版本的契约检查结果。手工执行 `make validate-*` 会重新跑检查，业务代码的类型检查和测试每次发布也会执行。
 `make validate-node-runtime` 只检查 One Node Runtime 的安装生命周期、标签触发、构建和 Release 合同；
-`deploy-node` 使用这一范围，并在 Node 源码仓库独立运行 `verify-upgrade`。
+`deploy-node` 使用这一范围，并在 Node 源码仓库运行 `fmt-check test-all test-e2e`，Linux 双架构由 CI 编译。
 `make validate-browser-runtime` 只检查 Browser Chromium 运行时的入口、标签解析、包校验和 Release 合同。
 真实 `deploy-*` 还会执行产品门禁：
 
-- One User：Backend fmt/test；Web frozen install、format、lint、test、build；
+- One User：Backend fmt/test；Web frozen install、format、lint、test、typecheck；
 - One Node Server：Backend `go vet` 与 `make test`；Web 按 `products.json` 的 `web_gates`；
-- One Node Runtime：仅在 Node 源码仓库执行完整 `verify-upgrade`。
+- One Node Runtime：本地运行格式检查、单测和升级 E2E。
 
 Browser App 要求本地源码仓库干净、已推送且 Rust 门禁通过，再推送标签固定
 精确源码 SHA。
 
-任何本地门禁失败都会发生在版本提交或推送 deploy 标签之前。
+Web 生产包在 GitHub 按标签固定的源码构建。打包错误会在标签推送后报告，部署步骤只在构建成功后执行。
 
 ## Action 结构与时间上限
 
@@ -324,6 +324,9 @@ Browser App 要求本地源码仓库干净、已推送且 Rust 门禁通过，�
 Action 中没有 fmt、lint、test、race、e2e 或 installer lifecycle；双架构 Docker 构建使用
 按产品和架构隔离的 GHA layer cache。One User 与 One Node Server 保留各自隔离的
 SSH/Compose 部署步骤。
+
+Mail Server 的 Cargo 依赖层和桌面 App 的 Rust / Go 编译缓存按产品、平台存放于私有 GHCR 包 `ghcr.io/voiceofhu/one-action-build-cache`。
+首次运行通过已有的 `GH_TOKEN` 写入空清单并确认包为 private 后才上传缓存。凭据需要能读取该包的可见性和读写包。缓存不可用时继续常规构建。桌面端首次构建或依赖、工具链更新后上传快照，后续版本复用。
 不同版本可并行；相同产品、相同版本的重复触发由 concurrency group 串行保护。
 
 ## Workflow 安全约定
@@ -407,8 +410,8 @@ Web 目录通过只读挂载提供给 Server，两个工作流共用部署锁。
 
 ## One Node Web 独立更新
 
-`make deploy-node-web` 仅安装锁定的 Web 依赖、执行 lint 和生产构建（含 TypeScript 检查），
-然后推送 `deploy/node-web/<version>` 标签触发 `node-web.yml`，上传静态文件并切换 `/opt/one-node/web/current`。
+`make deploy-node-web` 在本机安装锁定的 Web 依赖、执行 lint 和 TypeScript 检查，
+然后推送 `deploy/node-web/<version>` 标签触发 `node-web.yml`，由 CI 构建并上传静态文件并切换 `/opt/one-node/web/current`。
 不编译后台、不发布后台镜像、不重启后台容器；健康检查失败时回滚 Web。
 首次需先通过新版 `make deploy-node-server` 部署带持久化 Web 挂载的 Compose。
 独立更新的 Web 在普通容器重启/重建后仍保留；再次发布 Server 时切换到新镜像配套 Web。

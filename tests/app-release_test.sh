@@ -66,7 +66,7 @@ ruby -ryaml -e '
     end
   end
   prepare = workflow.fetch("jobs").fetch("prepare").fetch("steps").find { |s| s["id"] == "release" }
-  File.write("#{ARGV[1]}/prepare.sh", prepare.fetch("run"))
+  abort "unexpected source validation entry" unless prepare.fetch("run") == "bash action/scripts/github/validate-app-source.sh"
   plan = workflow.fetch("jobs").fetch("prepare").fetch("steps").find { |s| s["id"] == "plan" }
   File.write("#{ARGV[1]}/plan.sh", plan.fetch("run"))
   pnpm = workflow.fetch("jobs").fetch("prepare").fetch("steps").find { |s| s["id"] == "pnpm" }
@@ -191,7 +191,7 @@ bad_inputs=(CALLER_WORKFLOW APP_SHA VERSION)
 for bad in "${bad_inputs[@]}"; do
   export RELEASE_STATE=missing
   : >"$GITHUB_OUTPUT"
-  if env "$bad=wrong" bash "$test_dir/prepare.sh" >/dev/null 2>&1; then
+  if env "$bad=wrong" bash "$PROJECT_ROOT/scripts/github/validate-app-source.sh" >/dev/null 2>&1; then
     printf '%s accepted a wrong %s\n' "$APP_WORKFLOW" "$bad" >&2
     exit 1
   fi
@@ -200,7 +200,7 @@ for state in missing exists denied transport; do
   export RELEASE_STATE="$state"
   : >"$GITHUB_OUTPUT"
   : >"$API_LOG"
-  if bash "$test_dir/prepare.sh" >"$test_dir/stdout" 2>"$test_dir/stderr"; then
+  if bash "$PROJECT_ROOT/scripts/github/validate-app-source.sh" >"$test_dir/stdout" 2>"$test_dir/stderr"; then
     [[ "$state" == missing ]] || fail
     grep -q "release_tag=$APP_RELEASE_PREFIX-v26.906.1234" "$GITHUB_OUTPUT"
     if [[ -n "$WEB_REPOSITORY" ]]; then

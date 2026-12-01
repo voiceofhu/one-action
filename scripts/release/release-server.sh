@@ -196,7 +196,7 @@ backend_release_paths="$(
     LC_ALL=C sort -u | tr '\n' ' ' | sed 's/ $//'
 )"
 
-make --no-print-directory -C "$PROJECT_ROOT" "validate-$PRODUCT_KEY"
+REUSE_RELEASE_CONTRACTS=true make --no-print-directory -C "$PROJECT_ROOT" "validate-$PRODUCT_KEY"
 [[ "$(validate_action_repository)" == "$action_head" ]] || {
   printf '%s\n' 'Action source changed during local validation.' >&2
   exit 1

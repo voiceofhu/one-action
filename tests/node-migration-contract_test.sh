@@ -118,10 +118,10 @@ require_text "$RELEASE_SCRIPT" 'release_tag="one-node-v$VERSION"'
 require_text "$RELEASE_SCRIPT" 'bash "$PROJECT_ROOT/scripts/release/trigger.sh"'
 require_text "$RELEASE_SCRIPT" 'node-runtime.yml "$action_head" "$VERSION" "node_ref=$node_ref"'
 require_text "$RELEASE_SCRIPT" 'make --no-print-directory -C "$PROJECT_ROOT" validate-node'
-upgrade_line="$(line_number "$RELEASE_SCRIPT" 'make --no-print-directory -C "$ONE_NODE_DIR" verify-upgrade')"
+upgrade_line="$(line_number "$RELEASE_SCRIPT" 'make --no-print-directory -C "$ONE_NODE_DIR" fmt-check test-all test-e2e')"
 trigger_line="$(line_number "$RELEASE_SCRIPT" 'bash "$PROJECT_ROOT/scripts/release/trigger.sh"')"
 ((upgrade_line < trigger_line)) ||
-  fail 'Node verify-upgrade must finish before the deploy tag is pushed'
+  fail 'Node source checks must finish before the deploy tag is pushed'
 if grep -Fq -- 'git -C "$ONE_NODE_DIR" tag' "$RELEASE_SCRIPT" ||
   grep -Fq -- 'VERSION.tmp' "$RELEASE_SCRIPT"; then
   fail 'Local One Node release must not create source commits or tags'

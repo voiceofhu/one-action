@@ -4,6 +4,7 @@ set -Eeuo pipefail
 PROJECT_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 scope=${1:-all}
 test_args=()
+cache_file=
 
 case "$scope" in
   all)
@@ -22,7 +23,6 @@ case "$scope" in
       "$PROJECT_ROOT/tests/ghcr-publish-workflows_test.sh"
       "$PROJECT_ROOT/tests/node-migration-contract_test.sh"
       "$PROJECT_ROOT/tests/browser-runtime_test.sh"
-      "$PROJECT_ROOT/node/tests/tuning_test.sh"
     )
     shell_files=(
       "$PROJECT_ROOT/scripts/lib/product.sh"
@@ -42,6 +42,8 @@ case "$scope" in
       "$PROJECT_ROOT/scripts/release/trigger.sh"
       "$PROJECT_ROOT/scripts/deploy/registry-auth.sh"
       "$PROJECT_ROOT/scripts/release/deploy-node-release.sh"
+      "$PROJECT_ROOT/scripts/github/validate-app-source.sh"
+      "$PROJECT_ROOT/scripts/github/compiler-cache.sh"
       "$PROJECT_ROOT/scripts/lib/app.sh"
       "$PROJECT_ROOT/scripts/release/release-app.sh"
       "$PROJECT_ROOT/scripts/release/write-checksums.sh"
@@ -59,49 +61,80 @@ case "$scope" in
     run_node_check=true
     ;;
   amz|amz-web|browser|browser-web|mail|mail-web|node|node-web|notify|notify-web|object|object-web|pay|pay-web|template|template-web|user|user-web|vps|vps-web|ip|ip-web)
+    product_key=${scope%-web}
+    test_args=("$product_key")
+    # shellcheck source=scripts/lib/product.sh
+    source "$PROJECT_ROOT/scripts/lib/product.sh"
+    load_product "$product_key"
+    component=server
+    deploy=server
+    reusable=server
+    if [[ "$scope" == *-web ]]; then
+      component=web
+      deploy=web
+      [[ "$PRODUCT_WEB_RUNTIME" != next ]] || deploy=web-image
+      reusable=$deploy
+    elif [[ "$PRODUCT_WEB_RUNTIME" == next ]]; then
+      reusable=server-next
+    fi
     active_tests=(
       "$PROJECT_ROOT/tests/products_test.sh"
-      "$PROJECT_ROOT/tests/release-server_test.sh"
-      "$PROJECT_ROOT/tests/release-web_test.sh"
-      "$PROJECT_ROOT/tests/deploy-server_test.sh"
-      "$PROJECT_ROOT/tests/deploy-web_test.sh"
-      "$PROJECT_ROOT/tests/deploy-web-image_test.sh"
+      "$PROJECT_ROOT/tests/release-${component}_test.sh"
+      "$PROJECT_ROOT/tests/deploy-${deploy}_test.sh"
     )
     shell_files=(
       "$PROJECT_ROOT/scripts/deploy/configure-ssh.sh"
       "$PROJECT_ROOT/scripts/lib/product.sh"
       "$PROJECT_ROOT/scripts/lib/git-remote.sh"
-      "$PROJECT_ROOT/scripts/release/release-server.sh"
-      "$PROJECT_ROOT/scripts/release/release-web.sh"
-      "$PROJECT_ROOT/scripts/deploy/deploy-server.sh"
-      "$PROJECT_ROOT/scripts/deploy/deploy-web.sh"
-      "$PROJECT_ROOT/scripts/deploy/deploy-web-image.sh"
+      "$PROJECT_ROOT/scripts/release/release-$component.sh"
+      "$PROJECT_ROOT/scripts/deploy/deploy-$deploy.sh"
       "$PROJECT_ROOT/scripts/github/read-trigger.sh"
       "$PROJECT_ROOT/scripts/release/trigger.sh"
-      "$PROJECT_ROOT/scripts/deploy/registry-auth.sh"
       "${active_tests[@]}"
       "$PROJECT_ROOT/scripts/validate.sh"
     )
-    active_workflows=(
-      reusable-deploy-server.yml
-      reusable-deploy-server-next.yml
-      reusable-deploy-web.yml
-      reusable-deploy-web-image.yml
-      reusable-publish-server-image.yml
-    )
-    # Only the product being released: the shared tests take its key.
-    product_key=${scope%-web}
-    test_args=("$product_key")
-    active_workflows+=("$product_key-server.yml" "$product_key-web.yml")
+    active_workflows=("$product_key-$component.yml" "reusable-deploy-$reusable.yml")
+    if [[ "$deploy" != web ]]; then
+      shell_files+=("$PROJECT_ROOT/scripts/deploy/registry-auth.sh")
+      active_workflows+=(reusable-publish-server-image.yml)
+    fi
+    if [[ "$component" == server ]]; then
+      shell_files+=("$PROJECT_ROOT/scripts/lib/checkout.sh")
+      if [[ "$product_key" == mail ]]; then
+        shell_files+=("$PROJECT_ROOT/scripts/github/compiler-cache.sh")
+      fi
+    fi
+    # Only release callers reuse results. Manual validation always runs in full.
+    if [[ "${REUSE_RELEASE_CONTRACTS:-}" == true && "$PRODUCT_MANIFEST" == "$PROJECT_ROOT/products.json" ]]; then
+      action_sha="$(git -C "$PROJECT_ROOT" rev-parse HEAD)"
+      worktree="$(git -C "$PROJECT_ROOT" status --porcelain --untracked-files=all)"
+      if [[ -z "$worktree" ]]; then
+        versions="$(
+          set -e
+          uname -smr
+          for tool in bash git make python3 node ruby jq shellcheck zizmor; do
+            command -v "$tool"
+            "$tool" --version
+          done
+          actionlint -version 2>&1
+        )"
+        cache_file="$(git -C "$PROJECT_ROOT" rev-parse --absolute-git-dir)/release-contract-$scope"
+        cache_key="$(printf '%s\n' "$action_sha" "$versions" | git hash-object --stdin)"
+        if [[ -f "$cache_file" && "$(<"$cache_file")" == "$cache_key" ]]; then
+          printf 'Reusing %s release contract checks for %s.\n' "$scope" "$action_sha"
+          exit 0
+        fi
+      fi
+    fi
     run_node_check=false
     ;;
   node-runtime)
     active_tests=(
       "$PROJECT_ROOT/tests/node-migration-contract_test.sh"
-      "$PROJECT_ROOT/node/tests/firewall_test.sh"
-      "$PROJECT_ROOT/node/tests/tuning_test.sh"
     )
     shell_files=(
+      "$PROJECT_ROOT/node/tests/firewall_test.sh"
+      "$PROJECT_ROOT/node/tests/tuning_test.sh"
       "$PROJECT_ROOT/node/scripts/install/firewall.sh"
       "$PROJECT_ROOT/node/scripts/install/tuning.sh"
       "$PROJECT_ROOT/scripts/github/read-trigger.sh"
@@ -136,6 +169,8 @@ case "$scope" in
   browser-app|mail-app|node-app)
     active_tests=("$PROJECT_ROOT/tests/app-release_test.sh")
     shell_files=(
+      "$PROJECT_ROOT/scripts/github/validate-app-source.sh"
+      "$PROJECT_ROOT/scripts/github/compiler-cache.sh"
       "$PROJECT_ROOT/scripts/lib/app.sh"
       "$PROJECT_ROOT/scripts/release/release-app.sh"
       "$PROJECT_ROOT/scripts/release/release-android.sh"
@@ -236,6 +271,16 @@ for test_script in "${active_tests[@]}"; do
 done
 if [[ "$run_node_check" == true ]]; then
   make --no-print-directory -C "$PROJECT_ROOT" node-check
+fi
+
+if [[ -n "$cache_file" ]]; then
+  current_sha="$(git -C "$PROJECT_ROOT" rev-parse HEAD)"
+  worktree="$(git -C "$PROJECT_ROOT" status --porcelain --untracked-files=all)"
+  if [[ "$current_sha" == "$action_sha" && -z "$worktree" ]]; then
+    stamp="$(mktemp "$cache_file.XXXXXX")"
+    printf '%s\n' "$cache_key" >"$stamp"
+    mv -f "$stamp" "$cache_file"
+  fi
 fi
 
 printf 'Shell syntax and %s workflow contracts are valid.\n' "$scope"

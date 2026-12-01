@@ -84,7 +84,7 @@ fi
 [[ "$(validate_action_repository)" == "$action_head" ]]
 git -C "$PROJECT_ROOT" fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main'
 [[ "$action_head" == "$(git -C "$PROJECT_ROOT" rev-parse origin/main)" ]]
-make --no-print-directory -C "$PROJECT_ROOT" "validate-$PRODUCT_KEY-web"
+REUSE_RELEASE_CONTRACTS=true make --no-print-directory -C "$PROJECT_ROOT" "validate-$PRODUCT_KEY-web"
 git -C "$web_dir" fetch --no-tags origin "refs/heads/$web_branch:refs/remotes/origin/$web_branch"
 [[ "$web_head" == "$(git -C "$web_dir" rev-parse "origin/$web_branch")" ]]
 pnpm --dir "$web_dir" install --frozen-lockfile

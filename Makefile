@@ -42,7 +42,7 @@ help:
 		"" \
 		"Local checks:" \
 		"  make validate                  Validate every shell and workflow contract" \
-		"  make validate-<product>        Validate one product's Server/Web release contracts" \
+		"  make validate-<product>        Validate one product's Server release contracts" \
 		"  make validate-<product>-web    Validate one product's Web deployment contracts" \
 		"  make validate-<app>-app        Validate App (Tauri) release contracts" \
 		"  make validate-node-runtime     Validate One Node Runtime release contracts" \

@@ -19,7 +19,7 @@
 # secret that the entry workflow passes) and `stamp_source` (true: releasing
 # also commits the version to the App repository, scripts/lib/stamp-source.sh)
 # and `android_apk` (App-relative path of the APK that the App's
-# `make android-release` signs: `make deploy-<key>-apk` builds it locally and
+# `make android-release-apk` signs: `make deploy-<key>-apk` builds it locally and
 # publishes it as the one-<key>-android-v<version> release) and
 # `android_updater_key` (App-relative minisign key of the in-app updater, its
 # password next to it as <key without .key>.password: the APK is signed with

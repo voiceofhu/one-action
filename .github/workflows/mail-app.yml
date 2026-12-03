@@ -22,6 +22,10 @@ jobs:
       app: mail
     secrets:
       GH_TOKEN: ${{ secrets.GH_TOKEN }}
+      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
       # In-app updates: minisign key for the updater bundles (apps.json updater_config).
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.ONE_MAIL_APP_UPDATER_KEY }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.ONE_MAIL_APP_UPDATER_KEY_PASSWORD }}

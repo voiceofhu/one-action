@@ -157,6 +157,12 @@ One Browser、One Mail 与 One Node PC 客户端（Tauri）共用 `reusable-publ
   `ONE_<KEY>_APP_UPDATER_KEY`、`ONE_<KEY>_APP_UPDATER_KEY_PASSWORD`，如 `ONE_NODE_APP_UPDATER_KEY`），缺失时构建前即失败。
   node、mail、browser 都已开启；私钥只在各客户端仓库的本地目录（node：`updater-signing/`，mail、browser：`cert/`），不提交。
 
+One Mail 和 One Browser 的 macOS 正式包使用南昌堂瓦里团队（`9B6A64W7XJ`）的 Developer ID Application 签名。
+在 One Action 的 Actions Secrets 中配置 `APPLE_CERTIFICATE`（含私钥的加密 `.p12` 经 Base64 编码）、
+`APPLE_CERTIFICATE_PASSWORD`、`APPLE_ID` 和 `APPLE_PASSWORD`（Apple 账户的 App 专用密码）。
+One Mail 源码仓库的独立发布工作流也读取这四项。Tauri 在生成更新包前为 App 签名、公证并附加票据；发布工作流随后为 DMG 提交公证并附加票据。
+One Action 在上传前检查 DMG，并解开最终的 `.app.tar.gz` 检查其中的 App。任一产物未通过 Gatekeeper 检查，工作流就停止发布。
+
 | 客户端 | 源码仓库 | 本地目录 | 正式版连接地址 |
 | --- | --- | --- | --- |
 | browser | `voiceofhu/one-browser-app` | `../one-browser/app`（Web：`../one-browser/web`，随包内置） | 内置页面，接口 `https://browser.aicbe.com` |

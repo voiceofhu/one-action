@@ -9,6 +9,10 @@ name: Reusable Publish Tauri App
       app: {required: true, type: string}
     secrets:
       GH_TOKEN: {required: true}
+      APPLE_CERTIFICATE: {required: false}
+      APPLE_CERTIFICATE_PASSWORD: {required: false}
+      APPLE_ID: {required: false}
+      APPLE_PASSWORD: {required: false}
       TAURI_SIGNING_PRIVATE_KEY: {required: false}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: {required: false}
 
@@ -162,10 +166,11 @@ jobs:
     name: Build ${{ matrix.name }}
     needs: prepare
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: ${{ startsWith(matrix.name, 'macos-') && (inputs.app == 'mail' || inputs.app == 'browser') && 120 || 45 }}
     env:
       CACHE_APP: ${{ inputs.app }}
       CACHE_PLATFORM: ${{ matrix.name }}
+      SIGN_MACOS: ${{ startsWith(matrix.name, 'macos-') && (inputs.app == 'mail' || inputs.app == 'browser') }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
@@ -318,6 +323,10 @@ jobs:
           CONFIG: ${{ startsWith(matrix.name, 'macos-') && needs.prepare.outputs.macos_config || '' }}
           RUST_TARGET: ${{ matrix.rust_target }}
           UPDATER_CONFIG: ${{ needs.prepare.outputs.updater_config }}
+          MAC_CERTIFICATE: ${{ env.SIGN_MACOS == 'true' && secrets.APPLE_CERTIFICATE || '' }}
+          MAC_CERTIFICATE_PASSWORD: ${{ env.SIGN_MACOS == 'true' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
+          NOTARY_APPLE_ID: ${{ env.SIGN_MACOS == 'true' && secrets.APPLE_ID || '' }}
+          NOTARY_PASSWORD: ${{ env.SIGN_MACOS == 'true' && secrets.APPLE_PASSWORD || '' }}
           # Only an App with updater_config gets the signing key.
           TAURI_SIGNING_PRIVATE_KEY: ${{ needs.prepare.outputs.updater_config != '' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ needs.prepare.outputs.updater_config != '' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
@@ -327,7 +336,32 @@ jobs:
           [[ -z "$RUST_TARGET" ]] || args+=(--target "$RUST_TARGET")
           [[ -z "$CONFIG" ]] || args+=(--config "$CONFIG")
           [[ -z "$UPDATER_CONFIG" ]] || args+=(--config "$UPDATER_CONFIG")
+          if [[ "$SIGN_MACOS" == true ]]; then
+            export APPLE_CERTIFICATE="${MAC_CERTIFICATE:?Missing APPLE_CERTIFICATE}"
+            export APPLE_CERTIFICATE_PASSWORD="${MAC_CERTIFICATE_PASSWORD:?Missing APPLE_CERTIFICATE_PASSWORD}"
+            export APPLE_ID="${NOTARY_APPLE_ID:?Missing APPLE_ID}"
+            export APPLE_PASSWORD="${NOTARY_PASSWORD:?Missing app-specific APPLE_PASSWORD}"
+            export APPLE_TEAM_ID=9B6A64W7XJ
+          fi
           pnpm --dir app tauri:build "${args[@]}"
+          if [[ "$SIGN_MACOS" == true ]]; then
+            dmg=(app/src-tauri/target/"$RUST_TARGET"/release/bundle/dmg/*.dmg)
+            xcrun notarytool submit "${dmg[@]}" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_PASSWORD" --wait
+            xcrun stapler staple "${dmg[@]}"
+          fi
+
+      - name: Check Gatekeeper for the macOS installer and update
+        if: env.SIGN_MACOS == 'true'
+        shell: bash
+        env:
+          RUST_TARGET: ${{ matrix.rust_target }}
+        run: |
+          set -euo pipefail
+          bundle_dir="app/src-tauri/target/$RUST_TARGET/release/bundle"
+          spctl --assess --type open --context context:primary-signature --verbose=2 "$bundle_dir"/dmg/*.dmg
+          extracted="$(mktemp -d "$RUNNER_TEMP/one-updater.XXXXXX")"
+          tar -xzf "$bundle_dir"/macos/*.app.tar.gz -C "$extracted"
+          syspolicy_check distribution "$extracted"/*.app
 
       - name: Upload verified bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

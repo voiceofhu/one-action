@@ -11,6 +11,7 @@ DEPLOY_APP_TARGETS := $(APP_PRODUCTS:%=deploy-%-app)
 DEPLOY_APK_TARGETS := $(ANDROID_PRODUCTS:%=deploy-%-apk)
 
 .PHONY: $(DEPLOY_SERVER_TARGETS) $(DEPLOY_WEB_TARGETS) $(DEPLOY_APP_TARGETS) $(DEPLOY_APK_TARGETS)
+.PHONY: deploy-node-android deploy-node-andorid
 .PHONY: deploy-node deploy-browser-runtime deploy-servers deploy-webs
 
 $(DEPLOY_SERVER_TARGETS): deploy-%-server:
@@ -30,6 +31,8 @@ $(DEPLOY_APP_TARGETS): deploy-%-app:
 $(DEPLOY_APK_TARGETS): deploy-%-apk:
 	@DRY_RUN="$(DEPLOY_DRY_RUN)" VERSION="$(RELEASE_VERSION)" \
 		bash $(PROJECT_ROOT)/scripts/release/release-android.sh $*
+
+deploy-node-android deploy-node-andorid: deploy-node-apk
 
 # One Node agent (runtime) release.
 deploy-node:

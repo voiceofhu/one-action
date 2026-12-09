@@ -120,7 +120,9 @@ if [[ -n "$PRODUCT_CORE_REPOSITORY" ]]; then
   git -C "$core_dir" config user.email test@example.invalid
   git -C "$core_dir" checkout -qb main
   printf '%s\n' 'module example.invalid/core' '' 'go 1.25' >"$core_dir/go.mod"
-  git -C "$core_dir" add go.mod
+  printf '%s\n' 'package core' '' 'const Version = "fixture"' >"$core_dir/core.go"
+  printf '%s\n' 'package core' '' 'import "testing"' '' 'func TestFixture(t *testing.T) {}' >"$core_dir/core_test.go"
+  git -C "$core_dir" add go.mod core.go core_test.go
   git -C "$core_dir" commit -qm initial
   git -C "$core_dir" remote add origin "https://github.com/$PRODUCT_CORE_REPOSITORY.git"
   git -C "$core_dir" config url."file://$core_bare".insteadOf \
@@ -154,8 +156,7 @@ env -u GH_TOKEN -u GITHUB_TOKEN \
 if [[ "$PRODUCT_BACKEND_LANGUAGE" == rust ]]; then
   grep -Fq 'version = "26.815.1234"' "$backend_dir/Cargo.toml"
   grep -Fq 'version = "26.815.1234"' "$backend_dir/Cargo.lock"
-  git --git-dir="$backend_bare" show refs/heads/main:Cargo.toml |
-    grep -Fq 'version = "26.815.1234"'
+  grep -Fq 'version = "26.815.1234"' < <(git --git-dir="$backend_bare" show refs/heads/main:Cargo.toml)
 else
   # Go has no version file: the Backend must be released at its existing commit.
   [[ "$(git --git-dir="$backend_bare" rev-list --count refs/heads/main)" == 1 ]] || fail
@@ -165,13 +166,12 @@ node -e '
   if (p.version !== "26.815.1234") process.exit(1);
 ' "$web_dir/package.json"
 
-if git --git-dir="$backend_bare" for-each-ref --format='%(refname)' refs/tags | grep -q . ||
-  git --git-dir="$web_bare" for-each-ref --format='%(refname)' refs/tags | grep -q .; then
+if grep -q . < <(git --git-dir="$backend_bare" for-each-ref --format='%(refname)' refs/tags) ||
+  grep -q . < <(git --git-dir="$web_bare" for-each-ref --format='%(refname)' refs/tags); then
   printf '%s release tagged a private source repository.\n' "$PRODUCT_TITLE" >&2
   exit 1
 fi
-git --git-dir="$web_bare" show refs/heads/main:package.json |
-  grep -Fq '"version": "26.815.1234"'
+grep -Fq '"version": "26.815.1234"' < <(git --git-dir="$web_bare" show refs/heads/main:package.json)
 
 backend_sha="$(git --git-dir="$backend_bare" rev-parse refs/heads/main)"
 web_sha="$(git --git-dir="$web_bare" rev-parse refs/heads/main)"

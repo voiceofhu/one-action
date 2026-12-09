@@ -99,6 +99,7 @@ if [[ -n "$APP_CORE_REPOSITORY" ]]; then
   # shellcheck disable=SC2154 # set by verify_checkout (scripts/lib/checkout.sh)
   core_sha=$checkout_sha
   pins+=("core_ref=$core_sha")
+  verify_shared_core "$core_dir"
 fi
 [[ -f "$app_dir/scripts/update-version.mjs" ]] ||
   die 'App source must provide scripts/update-version.mjs for CI release version stamping'

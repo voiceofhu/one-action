@@ -21,3 +21,15 @@ verify_checkout() {
   git -C "$dir" merge-base --is-ancestor "$checkout_sha" "refs/remotes/origin/$branch" ||
     die "$label HEAD is not pushed to origin/$branch"
 }
+
+# Runs the shared module's own tests. The Server, App and Runtime import only
+# parts of it (controlpb, the pin registry), so their builds do not exercise
+# core/proxykind, core/rulespec or core/link; a release must not ship a shared
+# module whose own suite is red.
+verify_shared_core() {
+  local dir=$1
+  [[ -f "$dir/go.mod" ]] || die "shared core module is missing go.mod: $dir"
+  printf 'Verifying shared core tests: %s\n' "$dir" >&2
+  (cd -- "$dir" && go vet ./... && go test -count=1 ./...) ||
+    die "shared core tests failed: $dir"
+}

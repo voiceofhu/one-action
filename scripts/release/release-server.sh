@@ -179,6 +179,7 @@ if [[ -n "$PRODUCT_CORE_REPOSITORY" ]]; then
     "the backend builds the shared module checked out next to it as ../core"
   # shellcheck disable=SC2154 # set by verify_checkout (scripts/lib/checkout.sh)
   core_sha=$checkout_sha
+  verify_shared_core "$core_dir"
 fi
 
 [[ "$(validate_source_repository Backend "$backend_dir" "$backend_repository" "$backend_manifest")" == "$backend_state" ]] || {

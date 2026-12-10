@@ -166,11 +166,11 @@ jobs:
     name: Build ${{ matrix.name }}
     needs: prepare
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: ${{ startsWith(matrix.name, 'macos-') && (inputs.app == 'mail' || inputs.app == 'browser') && 120 || 45 }}
+    timeout-minutes: ${{ startsWith(matrix.name, 'macos-') && (inputs.app == 'mail' || inputs.app == 'browser' || inputs.app == 'node') && 120 || 45 }}
     env:
       CACHE_APP: ${{ inputs.app }}
       CACHE_PLATFORM: ${{ matrix.name }}
-      SIGN_MACOS: ${{ startsWith(matrix.name, 'macos-') && (inputs.app == 'mail' || inputs.app == 'browser') }}
+      SIGN_MACOS: ${{ startsWith(matrix.name, 'macos-') && (inputs.app == 'mail' || inputs.app == 'browser' || inputs.app == 'node') }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}

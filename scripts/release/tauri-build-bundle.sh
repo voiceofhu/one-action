@@ -17,6 +17,7 @@ if [[ "${SIGN_MACOS:-}" == true ]]; then
   export APPLE_ID="${NOTARY_APPLE_ID:?Missing APPLE_ID}"
   export APPLE_PASSWORD="${NOTARY_PASSWORD:?Missing app-specific APPLE_PASSWORD}"
   export APPLE_TEAM_ID=9B6A64W7XJ
+  export APPLE_SIGNING_IDENTITY="Developer ID Application: Nanchang Tangwali Network Technology Co., Ltd. ($APPLE_TEAM_ID)"
 fi
 
 pnpm --dir app tauri:build "${args[@]}"

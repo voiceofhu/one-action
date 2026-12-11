@@ -1,6 +1,6 @@
 # Every product ships a Server and a Web; three also ship a desktop App (Tauri: desktop + mobile).
 # A new product of the same shape only needs its key added here.
-SERVER_PRODUCTS := amz browser ip mail node notify object pay template user vps
+SERVER_PRODUCTS := amz browser ip mail node notify object pay ssh template user vps
 APP_PRODUCTS := browser mail node
 # Apps with a signed Android APK (apps.json android_apk), built on this machine.
 ANDROID_PRODUCTS := node

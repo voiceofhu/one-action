@@ -149,5 +149,20 @@
     "pnpm_version": "10.32.1",
     "remote_required_dirs": [],
     "web_gates": ["lint", "typecheck", "test"]
+  },
+  "ssh": {
+    "title": "One SSH",
+    "backend_repository": "voiceofhu/one-ssh-server",
+    "backend_package": "one-ssh-backend",
+    "web_repository": "voiceofhu/one-ssh-web",
+    "web_package": "one-ssh-web",
+    "public_url": "https://ssh.aicbe.com",
+    "service_port": 27550,
+    "ready_path": "/readyz",
+    "web_runtime": "next",
+    "web_port": 27551,
+    "pnpm_version": "10.32.1",
+    "remote_required_dirs": [],
+    "web_gates": ["lint", "typecheck"]
   }
 }

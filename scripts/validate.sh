@@ -61,7 +61,7 @@ case "$scope" in
     done
     run_node_check=true
     ;;
-  amz|amz-web|browser|browser-web|mail|mail-web|node|node-web|notify|notify-web|object|object-web|pay|pay-web|template|template-web|user|user-web|vps|vps-web|ip|ip-web)
+  amz|amz-web|browser|browser-web|mail|mail-web|node|node-web|notify|notify-web|object|object-web|pay|pay-web|ssh|ssh-web|template|template-web|user|user-web|vps|vps-web|ip|ip-web)
     product_key=${scope%-web}
     test_args=("$product_key")
     # shellcheck source=scripts/lib/product.sh

@@ -69,7 +69,16 @@ ruby -ryaml -e '
       fail.("top-level permissions must be contents: read") unless
         document.fetch("permissions") == { "contents" => "read" }
       jobs = document.fetch("jobs")
-      fail.("must contain exactly one release job") unless jobs.keys == ["release"]
+      node_server = product == "node" && component == "server"
+      fail.("unexpected release jobs") unless jobs.keys == (node_server ? %w[pages release] : %w[release])
+      if node_server
+        pages = jobs.fetch("pages")
+        fail.("must package signed pages before publishing the server") unless
+          pages["uses"] == "./.github/workflows/reusable-deploy-web.yml" &&
+          pages["with"] == { "product" => "node", "pc_bundle" => true, "for_server" => true } &&
+          pages["secrets"] == pc_bundle.fetch("node").fetch(:secrets).merge("GH_TOKEN" => "${{ secrets.GH_TOKEN }}") &&
+          jobs.fetch("release")["needs"] == "pages"
+      end
       job = jobs.fetch("release")
       fail.("must call #{contract[:reusable]}") unless
         job.fetch("uses") == "./.github/workflows/#{contract[:reusable]}"
@@ -117,6 +126,7 @@ ruby -ryaml -e '
     copy_jobs = copy.fetch("jobs")
     copy_jobs.delete("publish_web")
     copy_jobs.fetch("publish").fetch("with").delete("stage_web")
+    copy_jobs.fetch("publish").fetch("with").delete("web_artifact")
     deploy = copy_jobs.fetch("deploy")
     deploy["needs"] = deploy.fetch("needs") - ["publish_web"]
     deploy.fetch("steps").each { |step| step["env"]&.delete("WEB_DOCKER_IMAGE") }

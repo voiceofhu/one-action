@@ -14,7 +14,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  pages:
+    uses: ./.github/workflows/reusable-deploy-web.yml
+    with:
+      product: node
+      pc_bundle: true
+      for_server: true
+    secrets:
+      GH_TOKEN: ${{ secrets.GH_TOKEN }}
+      APP_UPDATER_KEY: ${{ secrets.ONE_NODE_APP_UPDATER_KEY }}
+      APP_UPDATER_KEY_PASSWORD: ${{ secrets.ONE_NODE_APP_UPDATER_KEY_PASSWORD }}
+
   release:
+    needs: pages
     permissions:
       contents: read
       packages: write

@@ -172,6 +172,7 @@ jobs:
       version: ${{ needs.prepare.outputs.version }}
       created_at: ${{ needs.prepare.outputs.created_at }}
       stage_web: true
+      web_artifact: ${{ inputs.product == 'node' && 'node-web' || '' }}
     secrets:
       source_read_token: ${{ secrets.GH_TOKEN }}
       package_write_token: ${{ secrets.GH_TOKEN }}

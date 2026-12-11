@@ -10,6 +10,8 @@ name: Reusable Deploy Web
       # The Web also ships the app's /pc pages as a signed download
       # (web scripts/pc-bundle.mjs; the One Node app's src-tauri/src/ui/pages.rs).
       pc_bundle: { required: false, type: boolean, default: false }
+      # A Server release consumes this archive in its image and deploys it once.
+      for_server: { required: false, type: boolean, default: false }
     secrets:
       GH_TOKEN: { required: true }
       APP_UPDATER_KEY: { required: false }
@@ -50,7 +52,13 @@ jobs:
         working-directory: action
         env:
           PRODUCT: ${{ inputs.product }}
-        run: bash scripts/github/read-trigger.sh "$PRODUCT-web" web_ref >>"$GITHUB_OUTPUT"
+          FOR_SERVER: ${{ inputs.for_server }}
+        run: |
+          if [[ "$FOR_SERVER" == true ]]; then
+            bash scripts/github/read-trigger.sh "$PRODUCT-server" backend_ref web_ref core_ref >>"$GITHUB_OUTPUT"
+          else
+            bash scripts/github/read-trigger.sh "$PRODUCT-web" web_ref >>"$GITHUB_OUTPUT"
+          fi
       - name: Load product
         id: product
         shell: bash
@@ -62,11 +70,12 @@ jobs:
         env:
           ACTION_REPOSITORY: ${{ github.repository }}
           CALLER_WORKFLOW: ${{ github.workflow_ref }}
+          COMPONENT: ${{ inputs.for_server && 'server' || 'web' }}
           PRODUCT: ${{ inputs.product }}
         run: |
           set -Eeuo pipefail
           [[ "$ACTION_REPOSITORY" == voiceofhu/one-action \
-            && "$CALLER_WORKFLOW" == "voiceofhu/one-action/.github/workflows/$PRODUCT-web.yml@"* ]]
+            && "$CALLER_WORKFLOW" == "voiceofhu/one-action/.github/workflows/$PRODUCT-$COMPONENT.yml@"* ]]
       - name: Checkout exact Web source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -113,6 +122,7 @@ jobs:
           if-no-files-found: error
           retention-days: 2
   deploy:
+    if: ${{ !inputs.for_server }}
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 15

@@ -99,7 +99,8 @@ require_text "$publisher" 'platform: linux/arm64'
 require_text "$publisher" 'pnpm --dir web install --frozen-lockfile'
 require_text "$publisher" 'pnpm --dir web build'
 require_text "$publisher" 'mkdir backend/web-dist'
-require_text "$publisher" 'if: ${{ inputs.stage_web }}'
+require_text "$publisher" 'if: ${{ inputs.stage_web && !inputs.web_artifact }}'
+require_text "$publisher" 'tar -xzf signed-web/web.tar.gz -C backend/web-dist'
 require_text "$product_server" 'stage_web: true'
 reject_text "$product_server" 'publish_web'
 require_text "$product_server_next" 'stage_web: false'
@@ -149,8 +150,21 @@ for workflow in "$product_server" "$publisher"; do
   reject_text "$workflow" 'lint'
   reject_text "$workflow" 'actions/cache'
   reject_text "$workflow" 'upload-artifact'
-  reject_text "$workflow" 'download-artifact'
 done
+reject_text "$product_server" 'download-artifact'
+# Only the signed frontend comes from a same-run artifact. Image digests still
+# pass from the native build jobs to the manifest job through job outputs.
+ruby -ryaml -e '
+  jobs = YAML.safe_load(File.read(ARGV.fetch(0))).fetch("jobs")
+  downloads = jobs.flat_map do |job, spec|
+    spec.fetch("steps").map do |step|
+      [job, step] if step.fetch("uses", "").start_with?("actions/download-artifact@")
+    end.compact
+  end
+  abort("unexpected publication artifact input") unless downloads.size == 1 &&
+    downloads[0][0] == "build" && downloads[0][1]["if"] == "inputs.web_artifact" &&
+    downloads[0][1]["with"] == {"name" => "${{ inputs.web_artifact }}", "path" => "signed-web"}
+' "$publisher"
 
 require_text "$publisher" 'cache-from: type=gha,scope=${{ inputs.workflow_name }}-${{ matrix.arch }}'
 require_text "$publisher" 'cache-to: type=gha,mode=max,scope=${{ inputs.workflow_name }}-${{ matrix.arch }}'

@@ -25,6 +25,19 @@
     "remote_required_dirs": [],
     "web_gates": ["format:check", "lint", "test", "typecheck"]
   },
+  "market": {
+    "title": "One Market",
+    "backend_repository": "voiceofhu/one-market-server",
+    "backend_package": "one-market-backend",
+    "web_repository": "voiceofhu/one-market-web",
+    "web_package": "one-market-web",
+    "public_url": "https://market.aicbe.com",
+    "service_port": 27555,
+    "ready_path": "/readyz",
+    "pnpm_version": "11.7.0",
+    "remote_required_dirs": [],
+    "web_gates": ["format:check", "lint", "test", "typecheck"]
+  },
   "notify": {
     "title": "One Notify",
     "backend_repository": "voiceofhu/one-notify-server",
@@ -72,6 +85,19 @@
     "web_package": "one-template-web",
     "public_url": "https://tpl.aicbe.com",
     "service_port": 27543,
+    "ready_path": "/readyz",
+    "pnpm_version": "11.7.0",
+    "remote_required_dirs": [],
+    "web_gates": ["format:check", "lint", "test", "typecheck"]
+  },
+  "tv": {
+    "title": "One TV",
+    "backend_repository": "voiceofhu/one-tv-server",
+    "backend_package": "one-tv-backend",
+    "web_repository": "voiceofhu/one-tv-web",
+    "web_package": "one-tv-web",
+    "public_url": "https://tv.huzhihui.com",
+    "service_port": 27553,
     "ready_path": "/readyz",
     "pnpm_version": "11.7.0",
     "remote_required_dirs": [],

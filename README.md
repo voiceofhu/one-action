@@ -90,7 +90,7 @@ Environment `one-<key>-prod`、部署目录 `/opt/one-<key>`、容器/Compose �
 | ssh | `one-ssh-server` | `27550/readyz` | `https://ssh.aicbe.com` | — | lint、typecheck |
 | amz | `one-amz-server` | `27512/healthz` | `https://amz.aicbe.com` | — | lint、typecheck |
 | mail | `one-mail-backend` | `27540/readyz` | `https://mail.aicbe.com` | — | format:check、lint、test、typecheck |
-| market | `one-market-server` | `27555/readyz` | `https://market.aicbe.com` | — | format:check、lint、test、typecheck |
+| market | `one-market-server` | `27555/readyz` | `https://market.huzhihui.com` | — | format:check、lint、test、typecheck |
 | template | `one-template-server` | `27543/readyz` | `https://tpl.aicbe.com` | — | format:check、lint、test、typecheck |
 | tv | `one-tv-server` | `27553/readyz` | `https://tv.huzhihui.com` | — | format:check、lint、test、typecheck |
 

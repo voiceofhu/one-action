@@ -31,7 +31,7 @@
     "backend_package": "one-market-backend",
     "web_repository": "voiceofhu/one-market-web",
     "web_package": "one-market-web",
-    "public_url": "https://market.aicbe.com",
+    "public_url": "https://market.huzhihui.com",
     "service_port": 27555,
     "ready_path": "/readyz",
     "pnpm_version": "11.7.0",

@@ -1,4 +1,17 @@
 {
+  "ad": {
+    "title": "One Ad",
+    "backend_repository": "voiceofhu/one-ad-backend",
+    "backend_package": "one-ad-backend",
+    "web_repository": "voiceofhu/one-ad-web",
+    "web_package": "one-ad-web",
+    "public_url": "https://ad.huzhihui.com",
+    "service_port": 27557,
+    "ready_path": "/readyz",
+    "pnpm_version": "11.7.0",
+    "remote_required_dirs": [],
+    "web_gates": ["format:check", "lint", "test", "typecheck"]
+  },
   "amz": {
     "title": "One AMZ",
     "backend_repository": "voiceofhu/one-amz-server",

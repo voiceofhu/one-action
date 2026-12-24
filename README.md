@@ -16,7 +16,7 @@ lint、测试和必要的本地编译门禁在 `make deploy-*` 触发远端工�
 
 | 本地入口 | Action 触发方式 | 发布结果 |
 |---|---|---|
-| `make deploy-<key>-server` | 标签 `deploy/<key>-server/<version>` → `<key>-server.yml` | user、object、notify、pay、market、template、tv、vps、ip、ssh、amz、mail、node、browser：发布 Server 镜像并按 digest 部署，包含 Web（见「Server + Web 产品」） |
+| `make deploy-<key>-server` | 标签 `deploy/<key>-server/<version>` → `<key>-server.yml` | ad、user、object、notify、pay、market、template、tv、vps、ip、ssh、amz、mail、node、browser：发布 Server 镜像并按 digest 部署，包含 Web（见「Server + Web 产品」） |
 | `make deploy-<key>-web` | 标签 `deploy/<key>-web/<version>` → `<key>-web.yml` | 同上产品：仅部署 Web，不重启 Server |
 | `make deploy-<key>-app` | 标签 `deploy/<key>-app/<version>` → `<key>-app.yml` | browser、mail 发布 Linux、Windows、macOS arm64/x64 安装包；node 发布 Windows、macOS arm64/x64 安装包 |
 | `make deploy-node-android` | 本机构建，直接创建 Release `one-node-android-v<version>` | 发布签名的 Android APK（arm64）和应用内更新清单（见「Android APK」） |
@@ -93,6 +93,7 @@ Environment `one-<key>-prod`、部署目录 `/opt/one-<key>`、容器/Compose �
 | market | `one-market-server` | `27555/readyz` | `https://market.huzhihui.com` | — | format:check、lint、test、typecheck |
 | template | `one-template-server` | `27543/readyz` | `https://tpl.aicbe.com` | — | format:check、lint、test、typecheck |
 | tv | `one-tv-server` | `27553/readyz` | `https://tv.huzhihui.com` | — | format:check、lint、test、typecheck |
+| ad | `one-ad-backend` | `27557/readyz` | `https://ad.huzhihui.com` | — | format:check、lint、test、typecheck |
 
 各 Backend 仓库提供 `deploy/docker/Dockerfile` 与 `deploy/docker/docker-compose.yml`；Compose 服务名为
 `<key>`，镜像内 Web 位于 `/opt/one-<key>/web-dist`，运行时从挂载的 `/opt/one-<key>/web/current` 托管。

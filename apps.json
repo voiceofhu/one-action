@@ -16,6 +16,7 @@
     "cargo_package": "onemail",
     "pnpm_version": "10.34.1",
     "macos_config": "",
+    "runners": {"macos-amd64": "macos-15"},
     "updater_config": "src-tauri/tauri.updater.conf.json"
   },
   "node": {

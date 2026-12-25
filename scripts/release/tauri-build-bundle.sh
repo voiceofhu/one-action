@@ -1,15 +1,8 @@
 #!/usr/bin/env bash
-# Builds one Tauri platform bundle. The workflow supplies BUNDLES, the optional
-# RUST_TARGET/CONFIG/UPDATER_CONFIG, and (for signed macOS apps) SIGN_MACOS with
-# the Apple credentials; signing and notarization stay in one place.
+# A shared macOS job signs and verifies each target before building the next.
 set -Eeuo pipefail
 
 : "${BUNDLES:?BUNDLES is required}"
-
-args=(--bundles "$BUNDLES" --ci)
-[[ -z "${RUST_TARGET:-}" ]] || args+=(--target "$RUST_TARGET")
-[[ -z "${CONFIG:-}" ]] || args+=(--config "$CONFIG")
-[[ -z "${UPDATER_CONFIG:-}" ]] || args+=(--config "$UPDATER_CONFIG")
 
 if [[ "${SIGN_MACOS:-}" == true ]]; then
   export APPLE_CERTIFICATE="${MAC_CERTIFICATE:?Missing APPLE_CERTIFICATE}"
@@ -20,8 +13,29 @@ if [[ "${SIGN_MACOS:-}" == true ]]; then
   export APPLE_SIGNING_IDENTITY="Developer ID Application: Nanchang Tangwali Network Technology Co., Ltd. ($APPLE_TEAM_ID)"
 fi
 
-pnpm --dir app tauri:build "${args[@]}"
+build_bundle() {
+  local args=(--bundles "$BUNDLES" --ci)
+  [[ -z "${RUST_TARGET:-}" ]] || args+=(--target "$RUST_TARGET")
+  [[ -z "${CONFIG:-}" ]] || args+=(--config "$CONFIG")
+  [[ -z "${UPDATER_CONFIG:-}" ]] || args+=(--config "$UPDATER_CONFIG")
 
-if [[ "${SIGN_MACOS:-}" == true ]]; then
-  bash action/scripts/release/tauri-macos-notarize.sh
+  printf '::group::Build and verify %s\n' "${RUST_TARGET:-$BUNDLES}"
+  pnpm --dir app tauri:build "${args[@]}" "$@"
+  if [[ "${SIGN_MACOS:-}" == true ]]; then
+    bash action/scripts/release/tauri-macos-notarize.sh
+  fi
+  echo '::endgroup::'
+}
+
+build_bundle
+if [[ -n "${SECOND_RUST_TARGET:-}" ]]; then
+  export RUST_TARGET="$SECOND_RUST_TARGET"
+  # Only the Go sidecar is architecture-specific in One Node's preparation hook.
+  if [[ "$APP_KEY" == node && -z "${CONFIG:-}" && -s web/dist/index.html && -s web/dist/one-node-ui.json ]] &&
+    jq -e '.build.frontendDist == "../../web/dist" and .build.beforeBuildCommand == "node scripts/prepare-bundle.mjs"' \
+      app/src-tauri/tauri.conf.json >/dev/null; then
+    build_bundle --config '{"build":{"beforeBuildCommand":"node scripts/prepare-bundle.mjs client"}}'
+  else
+    build_bundle
+  fi
 fi

@@ -180,7 +180,8 @@ One Browser、One Mail 与 One Node PC 客户端（Tauri）共用 `reusable-publ
 - `web_repository`：随包内置的 Web，CI 检出到客户端旁的 `../web`，deploy 标签另以 `web_ref` 固定其 SHA；
 - `core_repository`：sidecar 用 Go `replace` 引用的共享模块（One Node：`voiceofhu/one-node-core`，规则语言 `rulespec` 等），CI 检出到客户端旁的 `../core`，deploy 标签另以 `core_ref` 固定其 SHA；
 - `go_version_file`：客户端内 go.mod 路径，CI 据此安装 Go，用于构建 sidecar。
-- `runners` 按平台替换默认 runner。One Mail 和 One Node 的 `macos-amd64` 都在 Apple Silicon 的 `macos-15` 上交叉编译，目标仍为 `x86_64-apple-darwin`。
+- `runners` 按平台替换默认 runner。One Mail 和 One Node 各自用一台 `macos-15` 先构建 ARM64，再交叉编译 x64。
+  只有两个 macOS 目标都启用且 runner 和打包类型相同时才合并作业。One Browser 保持分开构建。
   Intel Mac runner 上 pnpm 11 由 npm 安装（pnpm/pnpm#11423）。
 - `updater_config`：打开 Tauri 应用内更新的客户端配置（One Node：`src-tauri/tauri.updater.conf.json`，
   即 `bundle.createUpdaterArtifacts`）。有此字段时 macOS 另打 `.app`（生成 `.app.tar.gz`），各平台更新包与
@@ -188,6 +189,10 @@ One Browser、One Mail 与 One Node PC 客户端（Tauri）共用 `reusable-publ
   签名私钥只由该客户端的入口 workflow 以 `TAURI_SIGNING_PRIVATE_KEY(_PASSWORD)` 传入（仓库 Secrets
   `ONE_<KEY>_APP_UPDATER_KEY`、`ONE_<KEY>_APP_UPDATER_KEY_PASSWORD`，如 `ONE_NODE_APP_UPDATER_KEY`），缺失时构建前即失败。
   node、mail、browser 都已开启；私钥只在各客户端仓库的本地目录（node：`updater-signing/`，mail、browser：`cert/`），不提交。
+
+同一作业只检出一次源码、安装一次依赖并写入一次版本号。One Node 复用本次构建的 Web 页面，按目标架构分别编译 Go 客户端和 Swift 组件。
+两套包各自完成签名、公证和 Gatekeeper 检查后，分别上传为 `macos-arm64` 和 `macos-amd64` 产物。任一架构失败都会阻止发布。
+重跑失败的 macOS 作业会重新构建这两个架构。
 
 One Mail、One Browser 和 One Node 的 macOS 正式包使用南昌堂瓦里团队（`9B6A64W7XJ`）的 Developer ID Application 签名。
 在 One Action 的 Actions Secrets 中配置 `APPLE_CERTIFICATE`（含私钥的加密 `.p12` 经 Base64 编码）、
@@ -355,7 +360,8 @@ Web 生产包在 GitHub 按标签固定的源码构建。打包错误会在标�
 - One User / One Node Server 部署：镜像发布成功后运行，各自最多 20 分钟，同一产品同一时间只允许一个生产部署。
 - One Node Runtime：2 分钟源码解析；两个架构并行编译和推送，每个最多 15 分钟；
   OCI index、checksum 和公开 One Action GitHub Release 上传最多 8 分钟。
-- One Browser App：2 分钟源码解析；Linux、Windows、macOS arm64/x64 并行打包；
+- One Node App 和 One Mail App 的 macOS 双架构作业共用 120 分钟。Windows 和 One Mail 的 Linux 作业与它并行，各自最多 45 分钟。
+- One Browser App 的 Linux、Windows、macOS ARM64 和 macOS x64 分别并行打包。
 - One Browser App Server：复用 Web+Backend 双架构镜像发布器；
 - One Browser Runtime：2 分钟源码解析；下载、校验并发布预编译包最多 30 分钟，不编译；
 

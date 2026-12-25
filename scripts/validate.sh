@@ -47,6 +47,8 @@ case "$scope" in
       "$PROJECT_ROOT/scripts/release/deploy-node-release.sh"
       "$PROJECT_ROOT/scripts/github/validate-app-source.sh"
       "$PROJECT_ROOT/scripts/github/compiler-cache.sh"
+      "$PROJECT_ROOT/scripts/github/tauri-build-matrix.sh"
+      "$PROJECT_ROOT/scripts/release/tauri-build-bundle.sh"
       "$PROJECT_ROOT/scripts/lib/app.sh"
       "$PROJECT_ROOT/scripts/release/release-app.sh"
       "$PROJECT_ROOT/scripts/release/write-checksums.sh"
@@ -106,6 +108,8 @@ case "$scope" in
     shell_files=(
       "$PROJECT_ROOT/scripts/github/validate-app-source.sh"
       "$PROJECT_ROOT/scripts/github/compiler-cache.sh"
+      "$PROJECT_ROOT/scripts/github/tauri-build-matrix.sh"
+      "$PROJECT_ROOT/scripts/release/tauri-build-bundle.sh"
       "$PROJECT_ROOT/scripts/lib/app.sh"
       "$PROJECT_ROOT/scripts/release/release-app.sh"
       "$PROJECT_ROOT/scripts/release/release-android.sh"

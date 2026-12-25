@@ -1,8 +1,6 @@
 name: Reusable Publish Tauri App
 
-# <key>-app.yml pins the App, Web and Core commits in a deploy tag. The platform
-# matrix builds the installers, and apps with updater_config also publish signed
-# Tauri bundles and latest.json in the immutable GitHub Release.
+# deploy tags pin the App, Web and Core commits for each immutable release.
 'on':
   workflow_call:
     inputs:
@@ -19,6 +17,9 @@ name: Reusable Publish Tauri App
 permissions:
   contents: read
 
+defaults:
+  run: {shell: bash}
+
 env:
   CI: true
   CARGO_INCREMENTAL: 0
@@ -33,7 +34,8 @@ jobs:
       app_sha: ${{ steps.release.outputs.app_sha }}
       web_sha: ${{ steps.release.outputs.web_sha }}
       core_sha: ${{ steps.release.outputs.core_sha }}
-      matrix: ${{ steps.plan.outputs.matrix }}
+      platforms: ${{ steps.plan.outputs.matrix }}
+      matrix: ${{ steps.builds.outputs.matrix }}
       release_tag: ${{ steps.release.outputs.release_tag }}
       version: ${{ steps.trigger.outputs.version }}
       title: ${{ steps.app.outputs.title }}
@@ -62,17 +64,13 @@ jobs:
 
       - name: Load app
         id: app
-        shell: bash
         env:
           APP: ${{ inputs.app }}
         run: bash action/scripts/lib/app.sh "$APP" >>"$GITHUB_OUTPUT"
 
-      # pnpm 11+ ships native executables, installed by pnpm/setup; the Node-based
-      # self-installer of pnpm/action-setup fails for them on some runners
-      # (pnpm/action-setup#251), and pnpm/setup takes only pnpm 11+.
+      # pnpm/setup requires pnpm 11+, where pnpm/action-setup can fail (#251).
       - name: Choose pnpm installer
         id: pnpm
-        shell: bash
         env:
           PNPM_VERSION: ${{ steps.app.outputs.pnpm_version }}
         run: |
@@ -83,7 +81,6 @@ jobs:
 
       - name: Read deploy tag
         id: trigger
-        shell: bash
         working-directory: action
         env:
           APP: ${{ inputs.app }}
@@ -98,15 +95,13 @@ jobs:
 
       - name: Plan platform builds
         id: plan
-        shell: bash
         env:
           PLATFORMS: ${{ steps.app.outputs.platforms }}
           RUNNERS: ${{ steps.app.outputs.runners }}
           UPDATER_CONFIG: ${{ steps.app.outputs.updater_config }}
         run: |
           set -Eeuo pipefail
-          # Updater bundles: macOS replaces the .app from a .app.tar.gz, which
-          # Tauri makes only when the app bundle is a requested target.
+          # tauri only creates the macOS updater archive when app is a target.
           matrix="$(jq -cn --argjson wanted "$PLATFORMS" --argjson runners "$RUNNERS" \
             --arg updater "$UPDATER_CONFIG" '
             [
@@ -139,9 +134,15 @@ jobs:
           ')"
           printf 'matrix=%s\n' "$matrix" >>"$GITHUB_OUTPUT"
 
+      - name: Assign platforms to build jobs
+        id: builds
+        env:
+          APP_KEY: ${{ inputs.app }}
+          PLATFORM_MATRIX: ${{ steps.plan.outputs.matrix }}
+        run: bash action/scripts/github/tauri-build-matrix.sh
+
       - name: Validate release source
         id: release
-        shell: bash
         env:
           ACTION_REPOSITORY: ${{ github.repository }}
           ACTION_SERVER_URL: ${{ github.server_url }}
@@ -163,13 +164,13 @@ jobs:
         run: bash action/scripts/github/validate-app-source.sh
 
   build:
-    name: Build ${{ matrix.name }}
+    name: Build ${{ matrix.job_name || matrix.name }}
     needs: prepare
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ startsWith(matrix.name, 'macos-') && (inputs.app == 'mail' || inputs.app == 'browser' || inputs.app == 'node') && 120 || 45 }}
     env:
       CACHE_APP: ${{ inputs.app }}
-      CACHE_PLATFORM: ${{ matrix.name }}
+      CACHE_PLATFORM: ${{ matrix.job_name || matrix.name }}
       SIGN_MACOS: ${{ startsWith(matrix.name, 'macos-') && (inputs.app == 'mail' || inputs.app == 'browser' || inputs.app == 'node') }}
     strategy:
       fail-fast: false
@@ -185,7 +186,6 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      # The App's build reads its bundled web from ../web.
       - name: Checkout exact Web source
         if: needs.prepare.outputs.web_repository != ''
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -197,7 +197,6 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      # A sidecar's go.mod replaces the shared module (one-*-core) with ../core.
       - name: Checkout exact Core source
         if: needs.prepare.outputs.core_repository != ''
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -209,8 +208,7 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      # The build, platform and notarization helpers live in this checkout;
-      # the compiler cache is optional, but these scripts are required.
+      # build and notarization scripts are required even on a cache miss.
       - name: Checkout release and cache scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -234,19 +232,14 @@ jobs:
         with:
           version: ${{ needs.prepare.outputs.pnpm_version }}
 
-      # pnpm 11 ships no working Intel macOS binary (pnpm/pnpm#11423); on an
-      # Intel Mac runner npm installs its JavaScript build on a Node.js set up
-      # first. The version is the exact pin from apps.json and is checked after
-      # installing.
+      # pnpm 11 has no working Intel macOS binary (pnpm/pnpm#11423).
       - name: Set up Node.js for npm-installed pnpm
         if: needs.prepare.outputs.pnpm_native == 'true' && runner.os == 'macOS' && runner.arch == 'X64'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
+        with: {node-version: 24}
 
       - name: Set up pnpm from npm
         if: needs.prepare.outputs.pnpm_native == 'true' && runner.os == 'macOS' && runner.arch == 'X64'
-        shell: bash
         env:
           PNPM_VERSION: ${{ needs.prepare.outputs.pnpm_version }}
         # zizmor: ignore[adhoc-packages]
@@ -263,7 +256,7 @@ jobs:
         uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: stable
-          targets: ${{ matrix.rust_target }}
+          targets: ${{ matrix.rust_targets || matrix.rust_target }}
 
       - name: Set up source-declared Go toolchain
         if: needs.prepare.outputs.go_version_file != ''
@@ -274,7 +267,6 @@ jobs:
 
       - name: Install Linux desktop dependencies
         if: runner.os == 'Linux'
-        shell: bash
         run: bash action/scripts/github/linux-desktop-deps.sh
 
       - continue-on-error: true
@@ -289,20 +281,17 @@ jobs:
         id: cache
         if: steps.sccache.outcome == 'success'
         continue-on-error: true
-        shell: bash
         env:
           GO_VERSION_FILE: ${{ needs.prepare.outputs.go_version_file }}
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
         run: bash action/scripts/github/compiler-cache.sh restore
 
       - name: Install dependencies
-        shell: bash
         env:
           WEB_REPOSITORY: ${{ needs.prepare.outputs.web_repository }}
         run: bash action/scripts/github/tauri-install-deps.sh
 
       - name: Set App release version
-        shell: bash
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
@@ -312,22 +301,22 @@ jobs:
           [[ "$actual" == "$VERSION" ]]
 
       - name: Build desktop bundle
-        shell: bash
         env:
           BUNDLES: ${{ matrix.bundles }}
+          APP_KEY: ${{ inputs.app }}
           CONFIG: ${{ startsWith(matrix.name, 'macos-') && needs.prepare.outputs.macos_config || '' }}
           RUST_TARGET: ${{ matrix.rust_target }}
+          SECOND_RUST_TARGET: ${{ matrix.second.rust_target }}
           UPDATER_CONFIG: ${{ needs.prepare.outputs.updater_config }}
           MAC_CERTIFICATE: ${{ env.SIGN_MACOS == 'true' && secrets.APPLE_CERTIFICATE || '' }}
           MAC_CERTIFICATE_PASSWORD: ${{ env.SIGN_MACOS == 'true' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
           NOTARY_APPLE_ID: ${{ env.SIGN_MACOS == 'true' && secrets.APPLE_ID || '' }}
           NOTARY_PASSWORD: ${{ env.SIGN_MACOS == 'true' && secrets.APPLE_PASSWORD || '' }}
-          # Only an App with updater_config gets the signing key.
           TAURI_SIGNING_PRIVATE_KEY: ${{ needs.prepare.outputs.updater_config != '' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ needs.prepare.outputs.updater_config != '' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
         run: bash action/scripts/release/tauri-build-bundle.sh
 
-      - name: Upload verified bundle
+      - name: Upload verified ${{ matrix.name }} bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ needs.prepare.outputs.release_prefix }}-${{ matrix.name }}
@@ -335,10 +324,18 @@ jobs:
           if-no-files-found: error
           retention-days: 2
 
+      - name: Upload verified macos-amd64 bundle
+        if: matrix.second.rust_target != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ needs.prepare.outputs.release_prefix }}-${{ matrix.second.name }}
+          path: ${{ matrix.second.assets }}
+          if-no-files-found: error
+          retention-days: 2
+
       - name: Save compiler cache
         if: steps.cache.outcome == 'success' && steps.cache.outputs.hit != 'true'
         continue-on-error: true
-        shell: bash
         env:
           CACHE_KEY: ${{ steps.cache.outputs.key }}
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
@@ -360,8 +357,16 @@ jobs:
           pattern: ${{ needs.prepare.outputs.release_prefix }}-*
           path: dist
 
+      - name: Require every planned platform before publishing
+        env:
+          PLATFORMS: ${{ needs.prepare.outputs.platforms }}
+          PREFIX: ${{ needs.prepare.outputs.release_prefix }}
+        run: |
+          jq -er '.include[].name' <<<"$PLATFORMS" | while IFS= read -r platform; do
+            [[ -d "dist/$PREFIX-$platform" ]] || { echo "Missing $platform artifact" >&2; exit 1; }
+          done
+
       - name: Publish release assets
-        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
           RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
@@ -378,9 +383,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           mkdir release-assets
-          # GitHub stores an asset name with other characters (the space in
-          # "One Node_…") as "."; name the files that way first so SHA256SUMS
-          # lists the names a download actually has.
+          # use GitHub's normalized asset names in SHA256SUMS.
           while IFS= read -r -d '' asset; do
             artifact="${asset#dist/}"
             artifact="${artifact%%/*}"
@@ -390,8 +393,7 @@ jobs:
             cp "$asset" "$target"
           done < <(find dist -type f -print0 | sort -z)
           if [[ -n "$UPDATER_CONFIG" ]]; then
-            # Tauri updater manifest (static format): every platform's updater
-            # bundle with the content of its minisign .sig, by Tauri target.
+            # pair each updater bundle with its minisign signature by Tauri target.
             manifest="$(jq -n --arg version "$VERSION" \
               --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
               '{version: $version, notes: "", pub_date: $date, platforms: {}}')"

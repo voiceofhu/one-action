@@ -13,6 +13,7 @@ die() { product_die "$@"; }
 
 [[ "$#" -eq 1 ]] || product_die 'usage: release-server.sh PRODUCT'
 load_product "$1"
+check_product_registration
 : "${VERSION:?VERSION is required}"
 SOURCE_ROOT=${SOURCE_ROOT:-$(cd -- "$PROJECT_ROOT/.." && pwd)}
 product_env_prefix="ONE_$(printf '%s' "$PRODUCT_KEY" | tr '[:lower:]' '[:upper:]')"

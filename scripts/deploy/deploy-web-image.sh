@@ -13,8 +13,7 @@ source "$SCRIPT_DIR/../lib/product.sh"
 : "${WEB_DOCKER_IMAGE:?WEB_DOCKER_IMAGE is required}"
 load_product "$PRODUCT"
 REMOTE_DIR=${REMOTE_DIR:-$PRODUCT_REMOTE_DIR}
-PUBLIC_URL=${PUBLIC_URL:-$PRODUCT_PUBLIC_URL}
-PUBLIC_URL=${PUBLIC_URL%/}
+PUBLIC_URL="$(product_deploy_origin)" || exit 1
 
 [[ "$PRODUCT_WEB_RUNTIME" == next ]] || {
   printf '%s Web is static; use deploy-web.sh\n' "$PRODUCT_TITLE" >&2
@@ -34,10 +33,6 @@ web_image_reference=${WEB_DOCKER_IMAGE#"$PRODUCT_WEB_IMAGE":}
 [[ "$web_image_reference" != "$WEB_DOCKER_IMAGE" \
   && "$web_image_reference" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)@sha256:[0-9a-f]{64}$ ]] || {
   printf 'WEB_DOCKER_IMAGE must be a %s version pinned to an OCI index digest\n' "$PRODUCT_WEB_IMAGE" >&2
-  exit 1
-}
-[[ "$PUBLIC_URL" =~ ^https://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$ ]] || {
-  printf '%s\n' 'PUBLIC_URL must be an HTTPS origin without a path, query, fragment, or trailing slash' >&2
   exit 1
 }
 

@@ -14,7 +14,7 @@ source "$SCRIPT_DIR/../lib/product.sh"
 : "${COMPOSE_FILE:?COMPOSE_FILE is required}"
 load_product "$PRODUCT"
 REMOTE_DIR=${REMOTE_DIR:-$PRODUCT_REMOTE_DIR}
-PUBLIC_URL=${PUBLIC_URL:-$PRODUCT_PUBLIC_URL}
+PUBLIC_URL="$(product_deploy_origin)" || exit 1
 
 [[ "$SSH_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]] || {
   printf '%s\n' 'SSH_HOST is invalid' >&2
@@ -46,11 +46,6 @@ elif [[ -n "$WEB_DOCKER_IMAGE" ]]; then
 fi
 [[ -f "$COMPOSE_FILE" && ! -L "$COMPOSE_FILE" ]] || {
   printf 'Compose file is missing or unsafe: %s\n' "$COMPOSE_FILE" >&2
-  exit 1
-}
-PUBLIC_URL=${PUBLIC_URL%/}
-[[ "$PUBLIC_URL" =~ ^https://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$ ]] || {
-  printf '%s\n' 'PUBLIC_URL must be an HTTPS origin without a path, query, fragment, or trailing slash' >&2
   exit 1
 }
 

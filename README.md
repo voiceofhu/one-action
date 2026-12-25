@@ -16,7 +16,7 @@ lint、测试和必要的本地编译门禁在 `make deploy-*` 触发远端工�
 
 | 本地入口 | Action 触发方式 | 发布结果 |
 |---|---|---|
-| `make deploy-<key>-server` | 标签 `deploy/<key>-server/<version>` → `<key>-server.yml` | ad、user、object、notify、pay、market、template、tv、vps、ip、ssh、amz、mail、node、browser：发布 Server 镜像并按 digest 部署，包含 Web（见「Server + Web 产品」） |
+| `make deploy-<key>-server` | 标签 `deploy/<key>-server/<version>` → `<key>-server.yml` | `products.json` 中的产品发布 Server 镜像并按 digest 部署，包含 Web |
 | `make deploy-<key>-web` | 标签 `deploy/<key>-web/<version>` → `<key>-web.yml` | 同上产品：仅部署 Web，不重启 Server |
 | `make deploy-<key>-app` | 标签 `deploy/<key>-app/<version>` → `<key>-app.yml` | browser、mail 发布 Linux、Windows、macOS arm64/x64 安装包；node 发布 Windows、macOS arm64/x64 安装包 |
 | `make deploy-node-android` | 本机构建，直接创建 Release `one-node-android-v<version>` | 发布签名的 Android APK（arm64）和应用内更新清单（见「Android APK」） |
@@ -42,10 +42,9 @@ One Node 的 Server、节点 Runtime 与客户端都用 Go `replace` 引用共�
 - Actions 展示名称使用 `One <Product> <Component> [Purpose]`；共用流程使用
   `Reusable <Action> <Target>`，与文件名对应。
 
-新增工作流时按同产品已有文件创建：入口只监听自己的 `deploy/<文件名去掉 .yml>/*` 标签，
-首个 job 用 `scripts/github/read-trigger.sh` 读取标签；同时更新对应 `scripts/release/` 入口、
-产品测试和 `scripts/validate.sh` 定向检查范围。`make validate` 自动发现全部 `.yml` 工作流；
-全量校验同时检查命名与本地 reusable 引用。新增产品入口也需补充上方表格。
+入口只监听自己的 `deploy/<文件名去掉 .yml>/*` 标签，可复用工作流通过
+`scripts/github/read-trigger.sh` 读取标签。标准 Server/Web 产品沿用清单驱动的本地入口和定向检查，
+见下文「接入标准 Server/Web 产品」。`make validate` 自动发现全部 `.yml` 工作流并检查命名与本地 reusable 引用。
 
 重命名时同步更新标签前缀、`uses` 引用、脚本、测试和文档。文件名与发布合同分开：
 `workflow_name`、镜像名、Release tag 和 concurrency 标识不能随文件名机械改写。
@@ -73,8 +72,7 @@ one-action 的 Git 远端权限（SSH）。workflow 启动后由 `read-trigger.s
 
 ## Server + Web 产品（products.json）
 
-One User、One Object、One Notify、One Pay、One Market、One Template、One TV、One VPS、One IP、One SSH、One AMZ、One Mail 共用同一套发布实现，差异只记录在
-`products.json`：源码仓库、Cargo/npm 包名、默认公网地址、容器端口、readiness 路径、
+Server/Web 产品共用同一套发布实现。`products.json` 记录源码仓库、Cargo/npm 包名、默认公网地址、容器端口、readiness 路径、
 部署目录内必须存在的子目录，以及本地 Web 检查命令。镜像 `ghcr.io/voiceofhu/one-<key>`、
 Environment `one-<key>-prod`、部署目录 `/opt/one-<key>`、容器/Compose 项目 `one-<key>`、
 服务名 `<key>`、本地源码 `../one-<key>/{backend,web}` 由 `scripts/lib/product.sh` 统一推导。
@@ -139,8 +137,38 @@ flowchart TD
   可选 Variables `DEPLOY_URL`（默认取清单公网地址）、`DEPLOY_REMOTE_DIR`（默认 `/opt/one-<key>`）。
 - 服务器预置可写部署目录、`.env`、Docker Compose、curl、flock 和外部数据库网络（默认 `db-networks`）；
   数据库须事先初始化，部署不会运行 SQL。服务环境配置以各 Backend README 和 `.env.example` 为准。
-- 新增同类产品：在 `products.json` 加一条，复制一对入口 workflow 并改 `product:`，把 key 加进 `make/deploy.mk` 的 `SERVER_PRODUCTS`，
-  同步更新 `scripts/release/deploy-many.sh` 的 `ALL_PRODUCTS`，并把 `<key>|<key>-web` 加到 `scripts/validate.sh` 的产品范围。
+
+### 接入标准 Server/Web 产品
+
+1. 在 `products.json` 增加一条产品记录。产品键由小写字母和数字组成，以字母开头。
+   静态 Web 可参考 `template`，独立 Next.js Web 可参考 `user` 的 `web_runtime` 和 `web_port`。
+   Make 目标、批量发布和定向校验共用此清单，不再另行维护产品名列表。无参数批量发布按键名排序，分阶段升级请显式选取产品。
+2. 在 One Action 根目录手动运行下列命令。以新产品 `demo` 为例，第一条只预览，
+   第二条才在本地创建 `demo-server.yml`、`demo-web.yml`，不提交、不推送也不触发工作流。
+
+```bash
+bash scripts/product-entries.sh demo
+bash scripts/product-entries.sh demo --write
+```
+
+3. 脚本复用已审核的标准入口，保留独立标签、调用方校验、精确源码版本、发布权限和部署锁。
+   已有文件不会被覆盖。Node、Browser、Go 和共享核心模块的特殊流程仍单独维护。
+   审阅两个文件并沿用原有发布门槛。工作流及清单须先进入受信任的 `main` 才能发布。
+
+标准 One Web 应用可从 OA 下载**不含密钥的接入配置**，保存在仓库外。
+本地设置 `ONE_DEMO_OA_CONFIG` 后，生成入口以及发布 Server/Web 前会核对原点、精确 `/callback`、
+资源、S256 PKCE 和四项权限。该配置不会被复制到本仓库或发布标签。不要使用凭据 JSON。
+
+```bash
+export ONE_DEMO_OA_CONFIG="$HOME/private/demo-config.json"
+bash scripts/product-entries.sh demo
+```
+
+校验使用产品的 `public_url` 和 `user.public_url` 指定的 One User 签发方。若受保护环境设置了
+`DEPLOY_URL`，可在本地用 `ONE_DEMO_DEPLOY_URL` 和 `ONE_USER_DEPLOY_URL` 分别指定业务与签发方地址。
+这些本地变量不会改变线上目标。部署环境可独立声明非敏感变量 `APP_PUBLIC_URL`，
+部署脚本会在替换版本前将它与最终公网地址比较。缺少这些可选声明时保留既有流程，仅校验地址格式。
+这些检查不会读取业务环境文件，也不替代公网健康检查与回滚。
 
 ## 桌面客户端（apps.json）
 
@@ -266,10 +294,10 @@ make deploy-browser-server DRY_RUN=true
 
 ## 本地门禁
 
-本地需要 `shellcheck`、`actionlint`、`zizmor`、`ruby`、`node` 和 `python3`：
+本地需要 `jq`、`shellcheck`、`actionlint`、`zizmor`、`ruby`、`node` 和 `python3`：
 
 ```bash
-brew install shellcheck actionlint zizmor
+brew install jq shellcheck actionlint zizmor
 ```
 
 自动修复 Rust 后端格式：
@@ -304,7 +332,7 @@ make node-bundle-installers
 每个范围都会对相关 workflow 运行 actionlint（含 shellcheck）和 zizmor 离线安全审计；
 规则例外分别记录在 `.github/actionlint.yaml` 和 `.github/zizmor.yml`，单个步骤的例外使用
 `# zizmor: ignore[...]` 注释并写明原因。
-`make validate-<key>`（user、object、notify、pay、market、template、tv、vps、ip、ssh、amz、mail、node、browser 及其 `-web`）按产品、Server 或 Web 入口以及 Web 运行方式，运行相应的发布和回滚测试。
+`make validate-<key>`、`make validate-<key>-web` 按清单中的产品和 Web 运行方式执行相应的发布和回滚测试。
 Server/Web 发布会在本机复用同一干净 Action 提交、范围和工具版本的契约检查结果。手工执行 `make validate-*` 会重新跑检查，业务代码的类型检查和测试每次发布也会执行。
 `make validate-node-runtime` 只检查 One Node Runtime 的安装生命周期、标签触发、构建和 Release 合同；
 `deploy-node` 使用这一范围，并在 Node 源码仓库运行 `fmt-check test-all test-e2e`，Linux 双架构由 CI 编译。

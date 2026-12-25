@@ -13,12 +13,11 @@ source "$SCRIPT_DIR/../lib/product.sh"
 : "${WEB_SHA:?WEB_SHA is required}"
 load_product "$PRODUCT"
 REMOTE_DIR=${REMOTE_DIR:-$PRODUCT_REMOTE_DIR}
-PUBLIC_URL=${PUBLIC_URL:-$PRODUCT_PUBLIC_URL}
+PUBLIC_URL="$(product_deploy_origin)" || exit 1
 
 [[ "$SSH_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]]
 [[ "$REMOTE_DIR" =~ ^/opt/[A-Za-z0-9._/-]*[A-Za-z0-9._-]$ && "$REMOTE_DIR" != *..* && "$REMOTE_DIR" != *//* ]]
 [[ "$WEB_SHA" =~ ^[0-9a-f]{40}$ ]]
-[[ "$PUBLIC_URL" =~ ^https://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?/?$ ]]
 [[ -f "$WEB_ARCHIVE" && ! -L "$WEB_ARCHIVE" ]]
 archive_sha="$(sha256sum "$WEB_ARCHIVE" | cut -d ' ' -f1)"
 # shellcheck disable=SC2029 # REMOTE_DIR was validated above.
@@ -27,7 +26,7 @@ ssh "$SSH_HOST" "test -L '$REMOTE_DIR/web/current' && test -f '$REMOTE_DIR/web/c
   exit 1
 }
 scp "$WEB_ARCHIVE" "$SSH_HOST:$REMOTE_DIR/web/$WEB_SHA.tar.gz"
-ssh "$SSH_HOST" bash -s -- "$REMOTE_DIR" "$WEB_SHA" "$archive_sha" "${PUBLIC_URL%/}" "$PRODUCT_WEB_HEALTH_PATH" <<'REMOTE_DEPLOY'
+ssh "$SSH_HOST" bash -s -- "$REMOTE_DIR" "$WEB_SHA" "$archive_sha" "$PUBLIC_URL" "$PRODUCT_WEB_HEALTH_PATH" <<'REMOTE_DEPLOY'
 set -Eeuo pipefail
 remote_dir=$1
 web_sha=$2

@@ -10,6 +10,7 @@ source "$PROJECT_ROOT/scripts/lib/product.sh"
 
 [[ "$#" -eq 1 ]] || product_die 'usage: release-web.sh PRODUCT'
 load_product "$1"
+check_product_registration
 : "${VERSION:?VERSION is required}"
 SOURCE_ROOT=${SOURCE_ROOT:-$(cd -- "$PROJECT_ROOT/.." && pwd)}
 web_dir_variable="ONE_$(printf '%s' "$PRODUCT_KEY" | tr '[:lower:]' '[:upper:]')_WEB_DIR"

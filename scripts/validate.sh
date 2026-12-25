@@ -27,6 +27,8 @@ case "$scope" in
     )
     shell_files=(
       "$PROJECT_ROOT/scripts/lib/product.sh"
+      "$PROJECT_ROOT/scripts/product-entries.sh"
+      "$PROJECT_ROOT/scripts/release/deploy-many.sh"
       "$PROJECT_ROOT/scripts/lib/git-remote.sh"
       "$PROJECT_ROOT/scripts/release/release-server.sh"
       "$PROJECT_ROOT/scripts/release/release-web.sh"
@@ -61,7 +63,68 @@ case "$scope" in
     done
     run_node_check=true
     ;;
-  ad|ad-web|amz|amz-web|browser|browser-web|mail|mail-web|market|market-web|node|node-web|notify|notify-web|object|object-web|pay|pay-web|ssh|ssh-web|template|template-web|tv|tv-web|user|user-web|vps|vps-web|ip|ip-web)
+  node-runtime)
+    active_tests=(
+      "$PROJECT_ROOT/tests/node-migration-contract_test.sh"
+    )
+    shell_files=(
+      "$PROJECT_ROOT/node/tests/firewall_test.sh"
+      "$PROJECT_ROOT/node/tests/tuning_test.sh"
+      "$PROJECT_ROOT/node/scripts/install/firewall.sh"
+      "$PROJECT_ROOT/node/scripts/install/tuning.sh"
+      "$PROJECT_ROOT/scripts/github/read-trigger.sh"
+      "$PROJECT_ROOT/scripts/release/trigger.sh"
+      "$PROJECT_ROOT/scripts/release/deploy-node-release.sh"
+      "${active_tests[@]}"
+      "$PROJECT_ROOT/scripts/validate.sh"
+    )
+    active_workflows=(
+      node-runtime.yml
+    )
+    run_node_check=true
+    ;;
+  browser-runtime)
+    active_tests=(
+      "$PROJECT_ROOT/tests/browser-runtime_test.sh"
+      "$PROJECT_ROOT/tests/checksum-helper_test.sh"
+    )
+    shell_files=(
+      "$PROJECT_ROOT/scripts/lib/git-remote.sh"
+      "$PROJECT_ROOT/scripts/github/read-trigger.sh"
+      "$PROJECT_ROOT/scripts/release/trigger.sh"
+      "$PROJECT_ROOT/scripts/release/release-browser-runtime.sh"
+      "$PROJECT_ROOT/scripts/release/browser-runtime-assets.sh"
+      "$PROJECT_ROOT/scripts/release/write-checksums.sh"
+      "${active_tests[@]}"
+      "$PROJECT_ROOT/scripts/validate.sh"
+    )
+    active_workflows=(browser-runtime.yml)
+    run_node_check=false
+    ;;
+  browser-app|mail-app|node-app)
+    active_tests=("$PROJECT_ROOT/tests/app-release_test.sh")
+    shell_files=(
+      "$PROJECT_ROOT/scripts/github/validate-app-source.sh"
+      "$PROJECT_ROOT/scripts/github/compiler-cache.sh"
+      "$PROJECT_ROOT/scripts/lib/app.sh"
+      "$PROJECT_ROOT/scripts/release/release-app.sh"
+      "$PROJECT_ROOT/scripts/release/release-android.sh"
+      "$PROJECT_ROOT/scripts/lib/checkout.sh"
+      "${active_tests[@]}"
+    )
+    active_workflows=(reusable-publish-tauri-app.yml)
+    for app in $(jq -r 'keys[]' "$PROJECT_ROOT/apps.json"); do
+      active_workflows+=("$app-app.yml")
+    done
+    run_node_check=false
+    ;;
+  *)
+    # Every remaining validation scope must be a known manifest product,
+    # optionally suffixed by -web. Keep the special app/runtime paths above.
+    [[ "$scope" =~ ^[a-z][a-z0-9]*(-web)?$ ]] || {
+      printf 'Unknown validation scope: %s\n' "$scope" >&2
+      exit 1
+    }
     product_key=${scope%-web}
     test_args=("$product_key")
     # shellcheck source=scripts/lib/product.sh
@@ -128,65 +191,6 @@ case "$scope" in
       fi
     fi
     run_node_check=false
-    ;;
-  node-runtime)
-    active_tests=(
-      "$PROJECT_ROOT/tests/node-migration-contract_test.sh"
-    )
-    shell_files=(
-      "$PROJECT_ROOT/node/tests/firewall_test.sh"
-      "$PROJECT_ROOT/node/tests/tuning_test.sh"
-      "$PROJECT_ROOT/node/scripts/install/firewall.sh"
-      "$PROJECT_ROOT/node/scripts/install/tuning.sh"
-      "$PROJECT_ROOT/scripts/github/read-trigger.sh"
-      "$PROJECT_ROOT/scripts/release/trigger.sh"
-      "$PROJECT_ROOT/scripts/release/deploy-node-release.sh"
-      "${active_tests[@]}"
-      "$PROJECT_ROOT/scripts/validate.sh"
-    )
-    active_workflows=(
-      node-runtime.yml
-    )
-    run_node_check=true
-    ;;
-  browser-runtime)
-    active_tests=(
-      "$PROJECT_ROOT/tests/browser-runtime_test.sh"
-      "$PROJECT_ROOT/tests/checksum-helper_test.sh"
-    )
-    shell_files=(
-      "$PROJECT_ROOT/scripts/lib/git-remote.sh"
-      "$PROJECT_ROOT/scripts/github/read-trigger.sh"
-      "$PROJECT_ROOT/scripts/release/trigger.sh"
-      "$PROJECT_ROOT/scripts/release/release-browser-runtime.sh"
-      "$PROJECT_ROOT/scripts/release/browser-runtime-assets.sh"
-      "$PROJECT_ROOT/scripts/release/write-checksums.sh"
-      "${active_tests[@]}"
-      "$PROJECT_ROOT/scripts/validate.sh"
-    )
-    active_workflows=(browser-runtime.yml)
-    run_node_check=false
-    ;;
-  browser-app|mail-app|node-app)
-    active_tests=("$PROJECT_ROOT/tests/app-release_test.sh")
-    shell_files=(
-      "$PROJECT_ROOT/scripts/github/validate-app-source.sh"
-      "$PROJECT_ROOT/scripts/github/compiler-cache.sh"
-      "$PROJECT_ROOT/scripts/lib/app.sh"
-      "$PROJECT_ROOT/scripts/release/release-app.sh"
-      "$PROJECT_ROOT/scripts/release/release-android.sh"
-      "$PROJECT_ROOT/scripts/lib/checkout.sh"
-      "${active_tests[@]}"
-    )
-    active_workflows=(reusable-publish-tauri-app.yml)
-    for app in $(jq -r 'keys[]' "$PROJECT_ROOT/apps.json"); do
-      active_workflows+=("$app-app.yml")
-    done
-    run_node_check=false
-    ;;
-  *)
-    printf 'Unknown validation scope: %s\n' "$scope" >&2
-    exit 1
     ;;
 esac
 

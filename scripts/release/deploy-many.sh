@@ -14,7 +14,13 @@
 set -Euo pipefail
 
 PROJECT_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
-ALL_PRODUCTS=(ad user object notify pay mail market amz vps ip ssh template tv node browser)
+# shellcheck source=scripts/lib/product.sh
+source "$PROJECT_ROOT/scripts/lib/product.sh"
+all_products="$(product_keys)" || exit 2
+ALL_PRODUCTS=()
+while IFS= read -r key; do
+  ALL_PRODUCTS+=("$key")
+done <<<"$all_products"
 KIND=${KIND:-server}
 DRY_RUN=${DRY_RUN:-false}
 RETRIES=2
@@ -29,7 +35,7 @@ esac
 products=("$@")
 [[ ${#products[@]} -gt 0 ]] || products=("${ALL_PRODUCTS[@]}")
 for product in "${products[@]}"; do
-  [[ " ${ALL_PRODUCTS[*]} " == *" $product "* ]] || {
+  [[ "$product" =~ ^[a-z][a-z0-9]*$ && " ${ALL_PRODUCTS[*]} " == *" $product "* ]] || {
     printf 'Unknown product: %s (known: %s)\n' "$product" "${ALL_PRODUCTS[*]}" >&2
     exit 2
   }
@@ -73,14 +79,14 @@ trap 'printf "\nStopping…\n" >&2; for pid in "${pids[@]:-}"; do [[ -n "$pid" ]
 
 # Collects finished jobs; returns once at least one slot is free.
 reap() {
-  local i pid status
+  local i pid status took
   while :; do
     for i in "${!pids[@]}"; do
       pid=${pids[$i]}
       [[ -n "$pid" ]] || continue
       kill -0 "$pid" 2>/dev/null && continue
       wait "$pid"; status=$?
-      local took=$(( $(date +%s) - started ))
+      took=$(( $(date +%s) - started ))
       if [[ $status -eq 0 ]]; then
         passed+=("${names[$i]}")
         printf '  ✓ %-9s %4ss\n' "${names[$i]}" "$took"

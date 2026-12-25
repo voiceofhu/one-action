@@ -15,6 +15,21 @@ product_die() {
   exit 1
 }
 
+# Validate the complete key set before printing any names. The result is used
+# directly as Make targets and by the Bash 3.2 batch release entry.
+product_keys() {
+  command -v jq >/dev/null || product_die 'jq is required'
+  [[ -f "$PRODUCT_MANIFEST" && ! -L "$PRODUCT_MANIFEST" ]] ||
+    product_die 'Product manifest is missing or unsafe'
+  jq -esr '
+    if length == 1 and (.[0] |
+      type == "object" and length > 0 and
+      all(keys[]; test("^[a-z]") and (test("[^a-z0-9]") | not)
+          and . != "all" and . != "reusable"))
+    then .[0] | keys[] else error("invalid product keys") end
+  ' "$PRODUCT_MANIFEST" || product_die 'Invalid product manifest'
+}
+
 product_field() {
   jq -er --arg key "$PRODUCT_KEY" --arg field "$1" '
     .[$key][$field] |
@@ -34,6 +49,70 @@ product_list() {
 product_require() {
   local value=$1 pattern=$2 label=$3
   [[ "$value" =~ $pattern ]] || product_die "products.json: $PRODUCT_KEY.$label is invalid: $value"
+}
+
+# Compare HTTPS origins, including a non-default port. Do not echo input:
+# a malformed value might contain credentials or a private URL path.
+product_origin() {
+  local origin=${1%/} port
+  [[ "$origin" =~ ^https://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$ &&
+    "$origin" != *..* && "$origin" != *.-* && "$origin" != *-.* ]] ||
+    product_die 'Expected a public HTTPS origin without a path, query or fragment'
+  if [[ "$origin" =~ :([0-9]+)$ ]]; then
+    port=$((10#${BASH_REMATCH[1]}))
+    ((port > 0 && port <= 65535)) || product_die 'Invalid public HTTPS port'
+    origin=${origin%:*}
+    if ((port != 443)); then origin="$origin:$port"; fi
+  fi
+  printf '%s\n' "$origin" | LC_ALL=C tr '[:upper:]' '[:lower:]'
+}
+
+# The protected environment can override public_url via DEPLOY_URL. Its
+# optional APP_PUBLIC_URL is the application's independently declared origin.
+product_deploy_origin() {
+  local target declared
+  target="$(product_origin "${PUBLIC_URL:-$PRODUCT_PUBLIC_URL}")" || return 1
+  if [[ -n "${APP_PUBLIC_URL:-}" ]]; then
+    declared="$(product_origin "$APP_PUBLIC_URL")" || return 1
+    [[ "$target" == "$declared" ]] ||
+      product_die "$PRODUCT_KEY: APP_PUBLIC_URL does not match the effective deployment origin"
+  fi
+  printf '%s\n' "$target"
+}
+
+# Optional local One Web onboarding artifact. This never sources an application
+# .env file or copies settings to the release tag, logs or public repository.
+check_product_registration() {
+  local prefix config_name override_name settings expected issuer
+  prefix="ONE_$(printf '%s' "$PRODUCT_KEY" | tr '[:lower:]' '[:upper:]')"
+  config_name="${prefix}_OA_CONFIG"
+  override_name="${prefix}_DEPLOY_URL"
+  settings=${!config_name:-}
+  [[ -n "$settings" ]] || return 0
+  [[ -f "$settings" && ! -L "$settings" ]] ||
+    product_die "$config_name must point to a regular One Web settings file"
+  expected="$(product_origin "${!override_name:-$PRODUCT_PUBLIC_URL}")" || return 1
+  issuer=${ONE_USER_DEPLOY_URL:-}
+  if [[ -z "$issuer" ]]; then
+    issuer="$(jq -er '.user.public_url | select(type == "string")' "$PRODUCT_MANIFEST")" ||
+      product_die 'Set ONE_USER_DEPLOY_URL or declare user.public_url in products.json'
+  fi
+  issuer="$(product_origin "$issuer")" || return 1
+  jq -es --arg expected "$expected" --arg issuer "$issuer" '
+    length == 1 and (.[0] |
+      type == "object" and
+      ((keys - ["app_id","application_type","environment","issuer","origin",
+                "redirect_uri","scopes","resource","token_endpoint_auth_method",
+                "code_challenge_method"]) | length == 0) and
+      (.app_id | type == "string" and test("^[0-9]{18}$")) and
+      .issuer == $issuer and
+      .application_type == "web" and .environment == "production" and
+      .origin == $expected and .redirect_uri == ($expected + "/callback") and
+      .resource == "urn:one:user" and .code_challenge_method == "S256" and
+      .token_endpoint_auth_method == "client_secret_basic" and
+      ((.scopes | sort) == (["openid","profile","email","offline_access"] | sort)))
+  ' "$settings" >/dev/null 2>&1 ||
+    product_die "$PRODUCT_KEY: One Web settings do not match the expected origin, /callback or scope contract. Use the non-secret settings export."
 }
 
 load_product() {
@@ -74,13 +153,17 @@ load_product() {
   product_require "$PRODUCT_BACKEND_PACKAGE" '^[a-z0-9-]+$' backend_package
   product_require "$PRODUCT_WEB_PACKAGE" '^[a-z0-9-]+$' web_package
   product_require "$PRODUCT_PUBLIC_URL" '^https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?$' public_url
+  product_origin "$PRODUCT_PUBLIC_URL" >/dev/null
   product_require "$PRODUCT_SERVICE_PORT" '^[1-9][0-9]{0,4}$' service_port
+  ((PRODUCT_SERVICE_PORT <= 65535)) || product_die 'Invalid service port'
   product_require "$PRODUCT_READY_PATH" '^(/[A-Za-z0-9._-]+)+$' ready_path
   product_require "$PRODUCT_PNPM_VERSION" '^[0-9]+\.[0-9]+\.[0-9]+$' pnpm_version
   product_require "$PRODUCT_BACKEND_LANGUAGE" '^(rust|go)$' backend_language
   product_require "$PRODUCT_WEB_RUNTIME" '^(static|next)$' web_runtime
   if [[ "$PRODUCT_WEB_RUNTIME" == next ]]; then
     product_require "$PRODUCT_WEB_PORT" '^[1-9][0-9]{0,4}$' web_port
+    ((PRODUCT_WEB_PORT <= 65535 && PRODUCT_WEB_PORT != PRODUCT_SERVICE_PORT)) ||
+      product_die 'Next Web needs a valid, separate port'
   else
     [[ -z "$PRODUCT_WEB_PORT" ]] || product_die "products.json: $PRODUCT_KEY.web_port needs web_runtime next"
   fi
@@ -136,6 +219,10 @@ load_product() {
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
   set -Eeuo pipefail
+  if [[ "${1:-}" == --keys ]]; then
+    product_keys
+    exit 0
+  fi
   load_product "${1:-}"
   printf '%s=%s\n' \
     title "$PRODUCT_TITLE" \

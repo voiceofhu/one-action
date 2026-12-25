@@ -15,7 +15,7 @@ fix-servers: export SOURCE_ROOT := $(SOURCE_ROOT)
 fix-servers:
 	@set -eu; \
 		source "$(PROJECT_ROOT)/scripts/lib/product.sh"; \
-		products=$${PRODUCTS:-$$(jq -r 'keys | join(" ")' "$$PRODUCT_MANIFEST")}; \
+		products="$${PRODUCTS:-$(SERVER_PRODUCTS)}"; \
 		for product in $$products; do \
 			load_product "$$product"; \
 			if [[ "$$PRODUCT_BACKEND_LANGUAGE" != rust ]]; then \
@@ -41,6 +41,7 @@ help:
 		"  make fix-servers               Same as make fix (used by the release scripts)" \
 		"" \
 		"Local checks:" \
+		"  bash scripts/product-entries.sh <product>   Preview new Server/Web workflow entries (--write to create)" \
 		"  make validate                  Validate every shell and workflow contract" \
 		"  make validate-<product>        Validate one product's Server release contracts" \
 		"  make validate-<product>-web    Validate one product's Web deployment contracts" \

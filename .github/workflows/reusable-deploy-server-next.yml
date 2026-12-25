@@ -265,6 +265,7 @@ jobs:
           DOCKER_IMAGE: ${{ needs.publish.outputs.image_ref }}
           WEB_DOCKER_IMAGE: ${{ needs.publish_web.outputs.image_ref }}
           COMPOSE_FILE: backend/${{ needs.prepare.outputs.compose_file }}
+          APP_PUBLIC_URL: ${{ vars.APP_PUBLIC_URL }}
           PUBLIC_URL: ${{ vars.DEPLOY_URL || needs.prepare.outputs.public_url }}
         run: exec bash action/scripts/deploy/deploy-server.sh
 

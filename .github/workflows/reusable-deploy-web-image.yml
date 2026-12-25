@@ -177,6 +177,7 @@ jobs:
           SSH_HOST: one-${{ inputs.product }}-deploy
           REMOTE_DIR: ${{ vars.DEPLOY_REMOTE_DIR || needs.prepare.outputs.remote_dir }}
           WEB_DOCKER_IMAGE: ${{ needs.publish.outputs.image_ref }}
+          APP_PUBLIC_URL: ${{ vars.APP_PUBLIC_URL }}
           PUBLIC_URL: ${{ vars.DEPLOY_URL || needs.prepare.outputs.public_url }}
         run: exec bash action/scripts/deploy/deploy-web-image.sh
 

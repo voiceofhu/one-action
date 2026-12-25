@@ -160,5 +160,6 @@ jobs:
           REMOTE_DIR: ${{ vars.DEPLOY_REMOTE_DIR || needs.build.outputs.remote_dir }}
           WEB_ARCHIVE: dist/web.tar.gz
           WEB_SHA: ${{ needs.build.outputs.web_sha }}
+          APP_PUBLIC_URL: ${{ vars.APP_PUBLIC_URL }}
           PUBLIC_URL: ${{ vars.DEPLOY_URL || needs.build.outputs.public_url }}
         run: exec bash action/scripts/deploy/deploy-web.sh

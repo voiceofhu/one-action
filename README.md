@@ -93,7 +93,7 @@ Environment `one-<key>-prod`、部署目录 `/opt/one-<key>`、容器/Compose �
 | market | `one-market-server` | `27555/readyz` | `https://market.huzhihui.com` | — | format:check、lint、test、typecheck |
 | template | `one-template-server` | `27543/readyz` | `https://tpl.aicbe.com` | — | format:check、lint、test、typecheck |
 | tv | `one-tv-server` | `27553/readyz` | `https://tv.huzhihui.com` | — | format:check、lint、test、typecheck |
-| ad | `one-ad-backend` | `27557/readyz` | `https://ad.huzhihui.com` | — | format:check、lint、test、typecheck |
+| ad | `one-ad-backend` | `27557/readyz` | `https://ad.aicbe.com` | — | format:check、lint、test、typecheck |
 
 各 Backend 仓库提供 `deploy/docker/Dockerfile` 与 `deploy/docker/docker-compose.yml`；Compose 服务名为
 `<key>`，镜像内 Web 位于 `/opt/one-<key>/web-dist`，运行时从挂载的 `/opt/one-<key>/web/current` 托管。

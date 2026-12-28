@@ -85,7 +85,7 @@ resolve_latest_node_version() {
 	command -v curl >/dev/null 2>&1 ||
 		die "curl is required to resolve the latest One Node release"
 	releases=$(curl -q --proto '=https' --proto-redir '=https' --tlsv1.2 \
-		--fail --silent --show-error --no-location \
+		--fail --silent --show-error --no-location --retry 3 --retry-connrefused \
 		--connect-timeout 10 --max-time 30 --max-filesize 8388608 \
 		--header 'Accept: application/vnd.github+json' \
 		--header 'X-GitHub-Api-Version: 2022-11-28' \

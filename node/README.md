@@ -150,6 +150,35 @@ Windows: `install.ps1` (PowerShell 5.1 and 7) installs the `OneNode` service
 `-Uninstall -Yes`). The node starts `install.ps1 -ProcessUpgradeRequest`
 detached after it queues a panel upgrade.
 
+## Panel upgrade diagnostics
+
+The host updater keeps the latest transcript in `update/last-upgrade.log`
+under the node state directory. The previous ten attempts use suffixes `.1`
+(most recent) through `.10`. Each new transcript includes the command ID,
+target version and request time. The default directory is
+`/var/lib/one-node/update` on Linux and macOS and
+`%ProgramData%\OneNode\state\update` on Windows.
+
+To compare the last two attempts on Linux, including a failed download
+followed by a successful retry, run
+
+```sh
+sudo cat /var/lib/one-node/update/last-upgrade.log.1
+sudo cat /var/lib/one-node/update/last-upgrade.log
+sudo journalctl -u one-node-updater.service --since today --no-pager
+```
+
+The installer retries transient download failures such as timeouts, HTTP 408,
+429 and 5xx after 1, 2 and 4 seconds. Each retry fetches just the affected file.
+The panel receives the failed step, a transfer error or HTTP status and the
+attempt number. Certificate, signature and checksum failures stop the upgrade.
+
+On an existing Linux or macOS node, the retained installer still handles the
+first download of the new upgrade entrypoint. Once loaded, the new entrypoint
+handles module retries immediately. Transcript rotation starts with the next
+request handled by the refreshed host updater. Windows uses its retained
+installer for the entire request.
+
 ## Release signatures
 
 Every release signs the same `SHA256SUMS` twice: Ed25519 (`SHA256SUMS.sig`,

@@ -556,6 +556,22 @@ function Read-OneNodeUpgradeRequest {
     }
 }
 
+function Save-OneNodeUpgradeLog {
+    param([string]$Source, [string]$LogPath)
+    if (-not [System.IO.File]::Exists($LogPath)) {
+        [System.IO.File]::Move($Source, $LogPath)
+        return
+    }
+    if (-not (Test-OneNodeRegularFile $LogPath)) { throw 'unsafe upgrade log' }
+    for ($index = 9; $index -ge 1; $index--) {
+        $previous = "$LogPath.$index"
+        if (Test-OneNodeRegularFile $previous) {
+            Move-OneNodeFile -Source $previous -Destination "$LogPath.$($index + 1)"
+        }
+    }
+    [System.IO.File]::Replace($Source, $LogPath, "$LogPath.1")
+}
+
 # Runs one queued upgrade in-process and leaves status for the restarted node:
 # running, then succeeded or failed with the last installer error.
 function Invoke-OneNodeUpgradeRequest {
@@ -569,7 +585,8 @@ function Invoke-OneNodeUpgradeRequest {
     Move-OneNodeFile -Source $requestPath -Destination $runningPath
     Write-OneNodeUpgradeStatus -Path $statusPath -Request $request -State 'running' -Message 'upgrade started'
     $outputPath = [System.IO.Path]::Combine($Paths.UpdateDir, ('.upgrade-output.' + [guid]::NewGuid().ToString('N')))
-    [System.IO.File]::WriteAllText($outputPath, '', $script:OneNodeUtf8)
+    $header = '[one-node-updater] command_id={0} version={1} requested_at={2}' -f $request['command_id'], $request['version'], $request['requested_at']
+    [System.IO.File]::WriteAllText($outputPath, $header + [Environment]::NewLine, $script:OneNodeUtf8)
     $succeeded = $false
     $recorded = $false
     $script:OneNodeCaptureFile = $outputPath
@@ -581,11 +598,17 @@ function Invoke-OneNodeUpgradeRequest {
             Write-OneNodeErrorLine $_.Exception.Message
         }
         $script:OneNodeCaptureFile = $null
-        Move-OneNodeFile -Source $outputPath -Destination $logPath
+        if (-not $succeeded) {
+            $failure = Get-OneNodeUpgradeFailureMessage -Output ([System.IO.File]::ReadAllText($outputPath, $script:OneNodeUtf8))
+        }
+        try {
+            Save-OneNodeUpgradeLog -Source $outputPath -LogPath $logPath
+        } catch {
+            Write-OneNodeWarning "unable to rotate upgrade history, transcript retained at $outputPath"
+        }
         if ($succeeded) {
             Write-OneNodeUpgradeStatus -Path $statusPath -Request $request -State 'succeeded' -Message 'upgrade completed'
         } else {
-            $failure = Get-OneNodeUpgradeFailureMessage -Output ([System.IO.File]::ReadAllText($logPath, $script:OneNodeUtf8))
             Write-OneNodeUpgradeStatus -Path $statusPath -Request $request -State 'failed' -Message $failure
         }
         $recorded = $true
@@ -594,7 +617,7 @@ function Invoke-OneNodeUpgradeRequest {
         if (-not $recorded) {
             try { Write-OneNodeUpgradeStatus -Path $statusPath -Request $request -State 'failed' -Message 'upgrade was interrupted' } catch { }
         }
-        Remove-Item -LiteralPath $runningPath, $outputPath -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $runningPath -Force -ErrorAction SilentlyContinue
     }
     if ($succeeded) { return 0 }
     return 1
@@ -656,9 +679,41 @@ function Invoke-OneNodeDownload {
         MaximumRedirection = 0
     }
     if ($FollowRedirects) { $request['MaximumRedirection'] = 5 }
-    $response = Invoke-WebRequest @request
-    if ([int]$response.StatusCode -ne 200) {
-        throw "unexpected HTTP status $($response.StatusCode) from $Uri"
+    for ($attempt = 1; $attempt -le 4; $attempt++) {
+        try {
+            $response = Invoke-WebRequest @request
+            if ([int]$response.StatusCode -eq 200) { break }
+            $statusCode = [int]$response.StatusCode
+            $retry = $false
+            $reason = 'unexpected response'
+        } catch {
+            $failure = $_.Exception
+            $statusCode = 0
+            if ($failure.PSObject.Properties['Response'] -and $null -ne $failure.Response) {
+                $statusCode = [int]$failure.Response.StatusCode
+            }
+            # Windows PowerShell exposes WebExceptionStatus. PowerShell 7
+            # uses HttpRequestException with an inner socket or timeout error.
+            if ($failure -is [Net.WebException]) {
+                $reason = [string]$failure.Status
+                $retry = $reason -in @('NameResolutionFailure', 'ProxyNameResolutionFailure', 'ConnectFailure',
+                    'ConnectionClosed', 'ReceiveFailure', 'SendFailure', 'KeepAliveFailure', 'Timeout')
+            } else {
+                $cause = $failure.GetBaseException()
+                $reason = $cause.GetType().Name
+                $retry = $reason -in @('SocketException', 'TimeoutException', 'TaskCanceledException', 'HttpIOException')
+                if ($cause -is [Net.Sockets.SocketException]) { $reason = [string]$cause.SocketErrorCode }
+            }
+        }
+        if ($statusCode -gt 0) {
+            $reason = "HTTP $statusCode"
+            $retry = $statusCode -in @(408, 429) -or ($statusCode -ge 500 -and $statusCode -lt 600)
+        }
+        if ([System.IO.File]::Exists($OutFile)) { [System.IO.File]::Delete($OutFile) }
+        if (-not $retry -or $attempt -eq 4) { throw "$reason, attempt $attempt/4" }
+        $delay = 1 -shl ($attempt - 1)
+        Write-OneNodeWarning "download failed ($reason, attempt $attempt/4), retrying in ${delay}s"
+        Start-Sleep -Seconds $delay
     }
     $finalUri = Get-OneNodeResponseUri -Response $response
     if ($finalUri) { Assert-OneNodeDownloadUri -Uri $finalUri }
@@ -805,14 +860,14 @@ function Get-OneNodeSignedManifest {
         $problem = $_.Exception.Message
     }
     if ($problem) { Stop-OneNodeInstaller "unable to download SHA256SUMS of one-node-v${Version}: $problem" }
-    $signed = $true
+    $problem = ''
     try {
         Invoke-OneNodeDownload -Uri "$BaseUrl/SHA256SUMS.rsa.sig" -OutFile $signaturePath -FollowRedirects
     } catch {
-        $signed = $false
+        $problem = $_.Exception.Message
     }
-    if (-not $signed) {
-        Invoke-OneNodeTrustFailure "release checksums are unsigned: $BaseUrl/SHA256SUMS.rsa.sig is unavailable"
+    if ($problem) {
+        Invoke-OneNodeTrustFailure "release checksums are unsigned: SHA256SUMS.rsa.sig is unavailable ($problem)"
     } elseif (-not (Test-OneNodeReleaseSignature -Data ([System.IO.File]::ReadAllBytes($sumsPath)) -Signature ([System.IO.File]::ReadAllBytes($signaturePath)))) {
         Invoke-OneNodeTrustFailure "release checksum signature verification failed for $BaseUrl/SHA256SUMS"
     }

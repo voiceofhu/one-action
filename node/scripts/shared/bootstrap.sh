@@ -126,11 +126,69 @@ bootstrap_cleanup() {
 		rm -rf -- "$ONE_NODE_ENTRYPOINT_TEMP_DIR"
 }
 
-bootstrap_curl() {
-	curl -q --proto '=https' --proto-redir '=https' --tlsv1.2 \
-		--fail --silent --show-error \
+# Retry only the GET itself. Keep curl's stderr in the host log and report
+# fixed descriptions to the panel, never a redirect URL or response body.
+bootstrap_fetch() {
+	bootstrap_target=$1
+	bootstrap_label=$2
+	shift 2
+	bootstrap_attempt=1
+	bootstrap_delay=1
+	while :; do
+		bootstrap_rc=0
+		bootstrap_http=$(curl -q --fail --silent --show-error --tlsv1.2 \
+			--output "$bootstrap_target" --write-out '%{http_code}' "$@") || bootstrap_rc=$?
+		case "$bootstrap_rc" in
+		0)
+			case "$bootstrap_http" in
+			[345]??) bootstrap_reason="unexpected response" ;;
+			*) return 0 ;;
+			esac
+			;;
+		5) bootstrap_reason="proxy DNS lookup failed" ;;
+		6) bootstrap_reason="DNS lookup failed" ;;
+		7) bootstrap_reason="connection failed" ;;
+		16|92) bootstrap_reason="HTTP/2 stream failed" ;;
+		18) bootstrap_reason="incomplete transfer" ;;
+		22) bootstrap_reason="HTTP request failed" ;;
+		23) bootstrap_reason="local write failed" ;;
+		28) bootstrap_reason="request timed out" ;;
+		35) bootstrap_reason="TLS handshake failed" ;;
+		52) bootstrap_reason="empty server reply" ;;
+		55|56) bootstrap_reason="connection interrupted" ;;
+		60) bootstrap_reason="TLS certificate verification failed" ;;
+		63) bootstrap_reason="response exceeded size limit" ;;
+		*) bootstrap_reason="transfer failed" ;;
+		esac
+		rm -f -- "$bootstrap_target"
+		bootstrap_failure="$bootstrap_reason"
+		case "$bootstrap_http" in
+		[1-5][0-9][0-9])
+			if [ "$bootstrap_rc" = 22 ]; then
+				bootstrap_failure="HTTP $bootstrap_http"
+			else
+				bootstrap_failure="$bootstrap_reason, HTTP $bootstrap_http"
+			fi
+			;;
+		esac
+		[ "$bootstrap_rc" = 0 ] || bootstrap_failure="$bootstrap_failure, curl $bootstrap_rc"
+		bootstrap_failure="$bootstrap_failure, attempt $bootstrap_attempt/4"
+		case "$bootstrap_rc:$bootstrap_http" in
+		5:*|6:*|7:*|16:*|18:*|28:*|35:*|52:*|55:*|56:*|92:*|22:408|22:429|22:5??) ;;
+		*) return 1 ;;
+		esac
+		[ "$bootstrap_attempt" -lt 4 ] || return 1
+		bootstrap_warn "$bootstrap_label ($bootstrap_failure), retrying in ${bootstrap_delay}s"
+		sleep "$bootstrap_delay"
+		bootstrap_attempt=$((bootstrap_attempt + 1))
+		bootstrap_delay=$((bootstrap_delay * 2))
+	done
+}
+
+bootstrap_fetch_metadata() {
+	bootstrap_fetch "$@" --proto '=https' --proto-redir '=https' \
 		--connect-timeout 10 --max-time 30 --max-filesize 8388608 \
-		--user-agent "one-node-${ONE_NODE_ENTRYPOINT_KIND:-installer}" "$@"
+		--user-agent "one-node-${ONE_NODE_ENTRYPOINT_KIND:-installer}"
 }
 
 bootstrap_validate_version() {
@@ -244,11 +302,11 @@ bootstrap_verify_checksums_signature() {
 		bootstrap_sig_suffix=".rsa.sig"
 	fi
 	rm -f -- "${bootstrap_sums_file}${bootstrap_sig_suffix}"
-	if ! curl -q --proto "$bootstrap_sig_protocols" --proto-redir "$bootstrap_sig_protocols" --tlsv1.2 \
-		--fail --silent --show-error --location \
+	if ! bootstrap_fetch "${bootstrap_sums_file}${bootstrap_sig_suffix}" "SHA256SUMS${bootstrap_sig_suffix}" \
+		--proto "$bootstrap_sig_protocols" --proto-redir "$bootstrap_sig_protocols" --location \
 		--connect-timeout 10 --max-time 30 --max-filesize 65536 \
-		"${bootstrap_sums_url}${bootstrap_sig_suffix}" --output "${bootstrap_sums_file}${bootstrap_sig_suffix}"; then
-		bootstrap_trust_fail "release checksums are unsigned: ${bootstrap_sums_url}${bootstrap_sig_suffix} is unavailable"
+		"${bootstrap_sums_url}${bootstrap_sig_suffix}"; then
+		bootstrap_trust_fail "release checksums are unsigned: SHA256SUMS${bootstrap_sig_suffix} is unavailable ($bootstrap_failure)"
 		return 0
 	fi
 	if [ "$bootstrap_sig_suffix" = ".sig" ]; then
@@ -270,7 +328,10 @@ bootstrap_installed_version() {
 
 # Highest published version, not the most recently created release.
 bootstrap_latest_version() {
-	bootstrap_releases=$(bootstrap_curl --no-location \
+	bootstrap_releases=$(curl -q --proto '=https' --proto-redir '=https' --tlsv1.2 \
+		--fail --silent --show-error --no-location --retry 3 --retry-connrefused \
+		--connect-timeout 10 --max-time 30 --max-filesize 8388608 \
+		--user-agent "one-node-${ONE_NODE_ENTRYPOINT_KIND:-installer}" \
 		--header 'Accept: application/vnd.github+json' \
 		--header 'X-GitHub-Api-Version: 2022-11-28' \
 		"https://api.github.com/repos/${ONE_NODE_ACTION_REPOSITORY}/releases?per_page=100") ||
@@ -315,14 +376,12 @@ bootstrap_resolve_action_commit() {
 		bootstrap_validate_action_commit "$bootstrap_inherited_commit" ||
 			bootstrap_die "ONE_ACTION_COMMIT must be an exact lowercase commit SHA"
 	fi
-	bootstrap_status=$(bootstrap_curl --no-location \
+	bootstrap_fetch_metadata "$bootstrap_response" "One Action commit" --no-location \
 		--header 'Accept: application/vnd.github.sha' \
 		--header 'X-GitHub-Api-Version: 2022-11-28' \
-		--write-out '%{http_code}' \
-		"https://api.github.com/repos/${ONE_NODE_ACTION_REPOSITORY}/commits/one-node-v${ONE_NODE_RELEASE_VERSION}" \
-		--output "$bootstrap_response") ||
-		bootstrap_die "unable to resolve the One Action commit of one-node-v${ONE_NODE_RELEASE_VERSION}"
-	[ "$bootstrap_status" = 200 ] || bootstrap_die "unexpected One Action commit response"
+		"https://api.github.com/repos/${ONE_NODE_ACTION_REPOSITORY}/commits/one-node-v${ONE_NODE_RELEASE_VERSION}" ||
+		bootstrap_die "unable to resolve the One Action commit of one-node-v${ONE_NODE_RELEASE_VERSION} ($bootstrap_failure)"
+	[ "$bootstrap_http" = 200 ] || bootstrap_die "unexpected One Action commit response"
 	bootstrap_commit=$(tr -d '\r\n' <"$bootstrap_response")
 	bootstrap_validate_action_commit "$bootstrap_commit" ||
 		bootstrap_die "One Action commit response must be an exact lowercase commit SHA"
@@ -338,9 +397,9 @@ bootstrap_fetch_release_sums() {
 	bootstrap_sums_dir=$1
 	bootstrap_release_url="https://github.com/${ONE_NODE_ACTION_REPOSITORY}/releases/download/one-node-v${ONE_NODE_RELEASE_VERSION}/SHA256SUMS"
 	ONE_NODE_RELEASE_SUMS="${bootstrap_sums_dir}/release-SHA256SUMS"
-	if ! bootstrap_curl --location "$bootstrap_release_url" --output "$ONE_NODE_RELEASE_SUMS"; then
+	if ! bootstrap_fetch_metadata "$ONE_NODE_RELEASE_SUMS" "SHA256SUMS" --location "$bootstrap_release_url"; then
 		ONE_NODE_RELEASE_SUMS=""
-		bootstrap_trust_fail "unable to download the signed manifest of one-node-v${ONE_NODE_RELEASE_VERSION}"
+		bootstrap_trust_fail "unable to download the signed manifest of one-node-v${ONE_NODE_RELEASE_VERSION} ($bootstrap_failure)"
 		return 0
 	fi
 	bootstrap_verify_checksums_signature "$bootstrap_release_url" "$ONE_NODE_RELEASE_SUMS"
@@ -387,11 +446,11 @@ bootstrap_download_file() {
 	https://*) bootstrap_protocols='=https' ;;
 	*) bootstrap_protocols='=http,https' ;;
 	esac
-	curl -q --proto "$bootstrap_protocols" --proto-redir "$bootstrap_protocols" --tlsv1.2 \
-		--fail --silent --show-error --no-location \
+	bootstrap_fetch "$bootstrap_output" "$bootstrap_description" \
+		--proto "$bootstrap_protocols" --proto-redir "$bootstrap_protocols" --no-location \
 		--connect-timeout 10 --max-time 30 --max-filesize 1048576 \
-		"$bootstrap_url" --output "$bootstrap_output" ||
-		bootstrap_die "unable to download ${bootstrap_description}"
+		"$bootstrap_url" ||
+		bootstrap_die "unable to download ${bootstrap_description} ($bootstrap_failure)"
 	[ -s "$bootstrap_output" ] || bootstrap_die "downloaded ${bootstrap_description} is empty"
 	/bin/sh -n "$bootstrap_output" || bootstrap_die "downloaded ${bootstrap_description} has invalid syntax"
 }

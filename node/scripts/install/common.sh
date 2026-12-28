@@ -157,10 +157,11 @@ download_file() {
 		;;
 	*) die "download URL must use HTTP or HTTPS" ;;
 	esac
-	curl --fail --location --silent --show-error --retry 3 \
+	command -v bootstrap_fetch >/dev/null 2>&1 || die "release downloader is unavailable"
+	bootstrap_fetch "$destination" "${url##*/}" --location \
 		--connect-timeout 15 --max-time 600 \
 		--proto "$protocols" --proto-redir "$protocols" \
-		--output "$destination" "$url" || return 1
+		"$url" || die "unable to download ${url##*/} ($bootstrap_failure)"
 	case "$url" in
 	*/SHA256SUMS) verify_release_checksums "$url" "$destination" ;;
 	esac

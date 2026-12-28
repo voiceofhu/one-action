@@ -66,7 +66,7 @@ runtime_revision() {
 	[ -f "$RUNTIME_STATE_FILE" ] && [ ! -L "$RUNTIME_STATE_FILE" ] || return 1
 	[ "$(file_mode "$RUNTIME_STATE_FILE")" = "600" ] || return 1
 	awk -v section="$section" '
-		$0 ~ "\\\"" section "\\\"[[:space:]]*:" { inside = 1; next }
+		$0 ~ "\"" section "\"[[:space:]]*:" { inside = 1; next }
 		inside && match($0, /"revision"[[:space:]]*:[[:space:]]*"[0-9]+"/) {
 			value = substr($0, RSTART, RLENGTH)
 			gsub(/[^0-9]/, "", value)

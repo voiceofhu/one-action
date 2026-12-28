@@ -101,35 +101,56 @@ done
 [ -n "$requested_at" ] && [ -n "$updated_at" ] && [ -z "$message" ] || fail "request metadata is invalid"
 [ -x "$installer" ] && [ ! -L "$installer" ] || fail "persistent installer is missing or unsafe"
 
-mv -f -- "$request_file" "$running_file"
-write_status running "upgrade started"
-# systemd stops the unit on TimeoutStartSec or shutdown; record that instead
-# of leaving the node reporting a running upgrade.
-trap 'write_status failed "upgrade was interrupted"; rm -f -- "$running_file"; exit 1' HUP INT TERM
+# Keep the last completed log readable until its replacement is ready.
+rotate_upgrade_logs() {
+	[ -f "$output_file" ] && [ ! -L "$output_file" ] || return 0
+	for index in 9 8 7 6 5 4 3 2 1; do
+		previous="$output_file.$index"
+		archive="$output_file.$((index + 1))"
+		[ -f "$previous" ] && [ ! -L "$previous" ] || continue
+		[ ! -d "$archive" ] && [ ! -L "$archive" ] || return 1
+		mv -f -- "$previous" "$archive" || return 1
+	done
+	[ ! -e "$output_file.1" ] && [ ! -L "$output_file.1" ] || return 1
+	ln "$output_file" "$output_file.1" 2>/dev/null ||
+		mv -f -- "$output_file" "$output_file.1"
+}
+
+finish_upgrade() {
+	trap '' HUP INT TERM
+	rotate_upgrade_logs || printf '%s\n' '[one-node-updater] unable to rotate upgrade history' >&2
+	if [ ! -d "$output_file" ] && mv -f -- "$temporary_output" "$output_file"; then
+		sync -f "$output_file" || printf '%s\n' '[one-node-updater] unable to sync upgrade log' >&2
+	else
+		printf '%s\n' "[one-node-updater] upgrade log retained at $temporary_output" >&2
+	fi
+	write_status "$1" "$2"
+	rm -f -- "$running_file"
+	sync -f "$update_dir"
+}
+
 output_file="${update_dir}/last-upgrade.log"
 temporary_output=$(mktemp "${update_dir}/.upgrade-output.XXXXXX")
 chmod 0600 "$temporary_output"
-if "$installer" --upgrade "$version" >"$temporary_output" 2>&1; then
+mv -f -- "$request_file" "$running_file"
+write_status running "upgrade started"
+trap 'finish_upgrade failed "upgrade was interrupted"; exit 1' HUP INT TERM
+if {
+	printf '[one-node-updater] command_id=%s version=%s requested_at=%s\n' "$command_id" "$version" "$requested_at"
+	"$installer" --upgrade "$version"
+} >"$temporary_output" 2>&1; then
 	cat "$temporary_output"
-	mv -f -- "$temporary_output" "$output_file"
-	sync -f "$output_file"
-	write_status succeeded "upgrade completed"
-	rm -f -- "$running_file"
-	sync -f "$update_dir"
+	finish_upgrade succeeded "upgrade completed"
 	exit 0
 fi
 cat "$temporary_output" >&2
 failure_message=$(sed -n 's/^\[one-node\] error: //p' "$temporary_output" | tail -n 1)
 if [ -z "$failure_message" ]; then
-	failure_message=$(awk 'NF { message = $0 } END { print message }' "$temporary_output")
+	failure_message=$(awk 'NR > 1 && NF { message = $0 } END { print message }' "$temporary_output")
 fi
 [ -n "$failure_message" ] || failure_message="upgrade failed"
 failure_message=$(printf '%s' "$failure_message" | tr '\r\n' '  ' | cut -c 1-1000)
-mv -f -- "$temporary_output" "$output_file"
-sync -f "$output_file"
-write_status failed "$failure_message"
-rm -f -- "$running_file"
-sync -f "$update_dir"
+finish_upgrade failed "$failure_message"
 exit 1
 EOF
 
@@ -163,7 +184,9 @@ EOF
 
 	install -d -m 0700 "${ONE_NODE_STATE_DIR}/update"
 	chown -hR --reference="$ONE_NODE_STATE_DIR" "${ONE_NODE_STATE_DIR}/update"
-	install -m 0700 "$updater_script_source" "$UPDATER_FILE"
+	# An upgrade may be running the previous script while refreshing it.
+	replace_managed_file "$updater_script_source" "$UPDATER_FILE" 0700 ||
+		die "unable to install the host updater"
 	install -m 0644 "$updater_service_source" "$UPDATER_SERVICE_FILE"
 	install -m 0644 "$updater_path_source" "$UPDATER_PATH_FILE"
 	rm -rf -- "$updater_temp_dir"

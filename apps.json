@@ -28,7 +28,7 @@
     "pnpm_version": "11.7.0",
     "macos_config": "",
     "platforms": ["windows-amd64", "macos-arm64", "macos-amd64"],
-    "runners": {"macos-amd64": "macos-15"},
+    "runners": {"macos-arm64": "macos-15-intel", "macos-amd64": "macos-15-intel"},
     "core_repository": "voiceofhu/one-node-core",
     "go_version_file": "client/go.mod",
     "updater_config": "src-tauri/tauri.updater.conf.json",

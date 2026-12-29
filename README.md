@@ -242,6 +242,7 @@ One Mail、One Browser 和 One Node 的 macOS 正式包使用南昌堂瓦里团�
 在 One Action 的 Actions Secrets 中配置 `APPLE_CERTIFICATE`（含私钥的加密 `.p12` 经 Base64 编码）、
 `APPLE_CERTIFICATE_PASSWORD`、`APPLE_ID` 和 `APPLE_PASSWORD`（Apple 账户的 App 专用密码）。
 One Mail 源码仓库的独立发布工作流也读取这四项。Tauri 在生成更新包前为 App 签名、公证并附加票据；发布工作流随后为 DMG 提交公证并附加票据。
+One Action 查询 DMG 公证状态遇到 `NSURLErrorDomain Code=-1001` 时，依次等待 5、15、30 秒，用同一提交 ID 重试查询。仅在收到 `Accepted` 后附加票据。
 One Action 在上传前检查 DMG，并解开最终的 `.app.tar.gz` 检查其中的 App。任一产物未通过 Gatekeeper 检查，工作流就停止发布。
 
 | 客户端 | 源码仓库 | 本地目录 | 正式版连接地址 |

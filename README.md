@@ -70,6 +70,50 @@ one-action 的 Git 远端权限（SSH）。workflow 启动后由 `read-trigger.s
 仓库 Secret `GH_TOKEN` 只在 workflow 内读取私有源码和发布产物。同一版本标签只能推送一次；
 失败重跑使用 Actions 页面的 Re-run，或换一个 `VERSION` 重新发布。
 
+## One Object 自动上传
+
+桌面端 One Browser、One Mail、One Node，One Node Android APK，以及 Node 和 Browser Runtime 共用
+[`scripts/release/mirror-release.py`](scripts/release/mirror-release.py)。发布流程先在 GitHub Releases
+归档全部文件，成功后立即把本次打包目录中的同一批文件上传到 One Object。桌面端和两个 Runtime
+在原发布作业中自动执行，Android 由本地发布脚本自动执行。Server/Web 部署、GHCR 镜像和编译缓存沿用原流程。
+
+脚本核对 GitHub 的资产名、大小、SHA-256 和随包发布的 `SHA256SUMS` 清单。通过后连同签名、更新清单、
+许可证和校验文件一起上传。每个文件按 16 MiB 分片，最多同时传 3 个文件。所有文件就绪后才调用一次
+`POST /api/releases` 切换下载版本，未完成的发布不会替换当前下载。
+
+One Object 按 Release 标签的产品前缀、平台、架构和包类型分别保存最新一份。例如同一 macOS ARM64 版本的
+DMG、更新包和签名各占一个位置。Browser Runtime 只更新本次包含的平台。新旧包在切换期间会短暂共存，
+替换下来的文件由 One Object 延迟回收，失败发布留下的未引用文件在暂存期满后回收。重试同一版本时可复用相同内容，
+较旧版本不会覆盖更新版本。历史版本从 GitHub 的原标签获取。
+
+### 首次配置
+
+1. 在 One Object 建立只用于公开发布文件的存储接入与独立应用授权。授权只绑定这个接入和一个固定目录
+   （如 `one-action/`），授予 `uploads:write`、`files:read`、`files:delete`。在 Object 服务端设置
+   `ONE_OBJECT_RELEASE_APP_ID` 为授权 ID、`ONE_OBJECT_RELEASE_STORAGE_ID` 为接入 ID，先完成数据库迁移和服务部署。
+2. 在 One Action 仓库的 Actions Secrets 添加 `ONE_OBJECT_API_KEY`，在 Actions Variables 添加
+   `ONE_OBJECT_STORAGE_ID`，值为同一接入 ID。可选变量 `ONE_OBJECT_URL` 默认为 `https://object.aicbe.com`。
+   本地 Android 发布及独立补传使用同名环境变量，需要 Python 3.8+ 和已登录的 `gh`。密钥只供发布端使用。
+3. 公开下载地址为 `https://object.aicbe.com/api/releases/{tag}/{name}`。命中时返回 307，默认指向
+   60 秒有效的私有存储签名地址。规划中的专用 CDN 为 `https://download.aicbe.com`，绑定独立公开桶后，
+   再将其根地址写入服务端 `ONE_OBJECT_RELEASE_CDN_URL`。不要公开含其他应用文件的桶。下载端只保存版本和原始文件名，
+   未命中返回 404，此时应回退至同一 GitHub Release 资产。
+
+### 上传失败后补传
+
+缺少授权配置、校验不符或上传失败都会让上传步骤报错。已成功发布的 GitHub Release 继续保留。
+桌面端和 Runtime 在 Actions 中选择 **Re-run failed jobs**。发布作业核对原标签、提交和来源说明，
+复用本次构建的包，桌面端取回归档时生成的清单，避免日期变化导致摘要不同。不要重新运行已成功的源码准备作业。
+本地 Android 在同一份已发布源码上以原 `VERSION` 运行相同发布命令即可恢复。
+在已配置环境变量的 One Action 工作区，用实际的公开 Release 标签单独恢复，无需重新编译、签名或推送发布标签。
+
+```bash
+python3 scripts/release/mirror-release.py one-node-v26.1229.1234
+```
+
+仅补传时才从 GitHub 重新下载。若仍有原发布目录，可以追加 `--assets release-assets`，脚本会核对文件与
+GitHub 归档完全一致。签名文件和更新清单保持原始字节。
+
 ## Server + Web 产品（products.json）
 
 Server/Web 产品共用同一套发布实现。`products.json` 记录源码仓库、Cargo/npm 包名、默认公网地址、容器端口、readiness 路径、
@@ -234,8 +278,9 @@ make deploy-node-android DRY_RUN=true     # 只看计划
 `aapt2` 校验 `versionName`。通过后（`stamp_source` 时）提交并推送版本，再用本机 `gh` 在 one-action 上创建绑定当前
 Action SHA 的 Release。One Node 发布 `one-node-android-<version>.apk`、`SHA256SUMS`、APK 的 minisign
 签名和 `android.json` 更新清单。宣传页的 Android 下载入口和应用内更新都从 One Node 后端读取新版本。
-如果后端设置了 `ONE_NODE_ANDROID_DOWNLOAD_URL`，发布时需设置对应的 `ANDROID_R2_BUCKET`，
-并让 `ANDROID_R2_PREFIX`（默认 `one-node/android/`）匹配下载路径。
+默认只通过 One Object 同步 APK、签名、更新清单和校验文件。仅在旧后端仍设置 `ONE_NODE_ANDROID_DOWNLOAD_URL`
+的过渡期间，显式设置 `ANDROID_R2_BUCKET` 并让 `ANDROID_R2_PREFIX`（默认 `one-node/android/`）匹配下载路径。
+该兼容配置会额外直传带版本号的 APK，One Object 无法自动清理这些历史文件。迁移后移除旧地址与直传配置。
 APK 构建失败会恢复工作区，可单独重试 Android 发布。
 
 ## Browser Chromium 运行时
@@ -358,12 +403,13 @@ Web 生产包在 GitHub 按标签固定的源码构建。打包错误会在标�
 - One User / One Node Server：2 分钟源码解析；amd64 和 arm64 原生 runner 并行构建，
   每个最多 20 分钟；OCI index 合并最多 3 分钟。
 - One User / One Node Server 部署：镜像发布成功后运行，各自最多 20 分钟，同一产品同一时间只允许一个生产部署。
-- One Node Runtime：2 分钟源码解析；两个架构并行编译和推送，每个最多 15 分钟；
-  OCI index、checksum 和公开 One Action GitHub Release 上传最多 8 分钟。
+- One Node Runtime 的源码解析最多 2 分钟。两个架构并行编译和推送，每个最多 15 分钟。
+  OCI index 发布最多 5 分钟。校验、签名、GitHub Release 发布和 One Object 上传合计最多 8 分钟。
 - One Node App 和 One Mail App 的 macOS 双架构作业共用 120 分钟。Windows 和 One Mail 的 Linux 作业与它并行，各自最多 45 分钟。
 - One Browser App 的 Linux、Windows、macOS ARM64 和 macOS x64 分别并行打包。
+- 三个桌面 App 的发布作业各最多 25 分钟，含 GitHub Release 发布步骤（最多 5 分钟）和 One Object 自动上传。
 - One Browser App Server：复用 Web+Backend 双架构镜像发布器；
-- One Browser Runtime：2 分钟源码解析；下载、校验并发布预编译包最多 30 分钟，不编译；
+- One Browser Runtime 的源码解析最多 2 分钟，下载、校验、发布预编译包和 One Object 上传合计最多 30 分钟。
 
 Action 中没有 fmt、lint、test、race、e2e 或 installer lifecycle；双架构 Docker 构建使用
 按产品和架构隔离的 GHA layer cache。One User 与 One Node Server 保留各自隔离的

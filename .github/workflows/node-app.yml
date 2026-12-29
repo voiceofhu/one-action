@@ -22,6 +22,7 @@ jobs:
       app: node
     secrets:
       GH_TOKEN: ${{ secrets.GH_TOKEN }}
+      ONE_OBJECT_API_KEY: ${{ secrets.ONE_OBJECT_API_KEY }}
       APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
       APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
       APPLE_ID: ${{ secrets.APPLE_ID }}

@@ -202,9 +202,12 @@ darwin_stage_release() {
 	' "$darwin_sums") || darwin_die "release checksums do not list ${DARWIN_BINARY_NAME} exactly once"
 	DARWIN_STAGED_BINARY="${DARWIN_TEMP_DIR}/one-node"
 	darwin_log "downloading ${DARWIN_BINARY_NAME}"
-	darwin_download "${ONE_NODE_RELEASE_BASE_URL%/}/${DARWIN_BINARY_NAME}" "$DARWIN_STAGED_BINARY" "$darwin_protocols"
-	[ "$(darwin_sha256 "$DARWIN_STAGED_BINARY")" = "$darwin_expected" ] ||
-		darwin_die "binary SHA256 verification failed"
+	if ! command -v bootstrap_try_mirror_binary >/dev/null 2>&1 ||
+		! bootstrap_try_mirror_binary "$DARWIN_BINARY_NAME" "$DARWIN_STAGED_BINARY" "$darwin_expected"; then
+		darwin_download "${ONE_NODE_RELEASE_BASE_URL%/}/${DARWIN_BINARY_NAME}" "$DARWIN_STAGED_BINARY" "$darwin_protocols"
+		[ "$(darwin_sha256 "$DARWIN_STAGED_BINARY")" = "$darwin_expected" ] ||
+			darwin_die "binary SHA256 verification failed"
+	fi
 	chmod 0755 "$DARWIN_STAGED_BINARY"
 	darwin_product=$("$DARWIN_STAGED_BINARY" version --product-name) ||
 		darwin_die "downloaded binary cannot report its One Node product version"

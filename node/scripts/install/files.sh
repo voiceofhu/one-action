@@ -220,10 +220,14 @@ prepare_native_binary() {
 		validate_sha256 "$ONE_NODE_BINARY_SHA256" ||
 			die "release checksum for ${ONE_NODE_BINARY_NAME} is invalid"
 	fi
-	download_file "$ONE_NODE_BINARY_URL" "$BINARY_SOURCE"
-	actual_sha256=$(sha256sum "$BINARY_SOURCE" | awk '{ print $1 }')
-	[ "$actual_sha256" = "$ONE_NODE_BINARY_SHA256" ] ||
-		die "binary SHA256 verification failed"
+	# Older retained entrypoints load this module without the mirror helper.
+	if ! command -v bootstrap_try_mirror_binary >/dev/null 2>&1 ||
+		! bootstrap_try_mirror_binary "$ONE_NODE_BINARY_NAME" "$BINARY_SOURCE" "$ONE_NODE_BINARY_SHA256"; then
+		download_file "$ONE_NODE_BINARY_URL" "$BINARY_SOURCE"
+		actual_sha256=$(sha256sum "$BINARY_SOURCE" | awk '{ print $1 }')
+		[ "$actual_sha256" = "$ONE_NODE_BINARY_SHA256" ] ||
+			die "binary SHA256 verification failed"
+	fi
 	chmod 0755 "$BINARY_SOURCE"
 	product_version=$("$BINARY_SOURCE" version --product-name) ||
 		die "downloaded binary cannot report its One Node product version"

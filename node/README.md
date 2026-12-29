@@ -25,6 +25,14 @@ exact Release, while Docker pulls its matching version tag and records the
 resolved immutable digest. Explicit version and digest inputs remain available
 for rollback or fixed-version installation.
 
+Linux, macOS and Windows try the exact runtime binary at
+`https://object.aicbe.com/api/releases/one-node-v<version>/<asset>` once.
+The expected SHA-256 still comes from the signed GitHub manifest or the
+existing pinned checksum. A mirror miss, transfer failure or checksum mismatch
+falls back to the same GitHub release, with its normal retries and integrity
+checks. Local development sources bypass One Object. GitHub still serves
+version discovery, signed manifests, signatures and installer scripts.
+
 `install.sh` treats the new installation command as authoritative. After the
 new artifact is downloaded and verified, any existing manifest-managed One Node
 installation and its complete runtime state are removed before a fresh install.
@@ -168,10 +176,10 @@ sudo cat /var/lib/one-node/update/last-upgrade.log
 sudo journalctl -u one-node-updater.service --since today --no-pager
 ```
 
-The installer retries transient download failures such as timeouts, HTTP 408,
+The installer retries transient GitHub download failures such as timeouts, HTTP 408,
 429 and 5xx after 1, 2 and 4 seconds. Each retry fetches just the affected file.
 The panel receives the failed step, a transfer error or HTTP status and the
-attempt number. Certificate, signature and checksum failures stop the upgrade.
+attempt number. GitHub certificate, signature and checksum failures stop the upgrade.
 
 On an existing Linux or macOS node, the retained installer still handles the
 first download of the new upgrade entrypoint. Once loaded, the new entrypoint

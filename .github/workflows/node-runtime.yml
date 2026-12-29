@@ -343,7 +343,9 @@ jobs:
           path: action
           fetch-depth: 1
           persist-credentials: false
-          sparse-checkout: node
+          sparse-checkout: |
+            node
+            scripts/release/mirror-release.py
           sparse-checkout-cone-mode: false
 
       - name: Checkout exact Node notices
@@ -461,3 +463,13 @@ jobs:
             '.body == $body and .isDraft == false and .isPrerelease == false' \
             <<<"$release_json" >/dev/null
           [[ "$actual_assets" == "$expected_assets" ]]
+
+      - name: Upload signed Runtime assets to One Object
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: one-node-v${{ needs.prepare.outputs.version }}
+          ONE_OBJECT_API_KEY: ${{ secrets.ONE_OBJECT_API_KEY }}
+          ONE_OBJECT_STORAGE_ID: ${{ vars.ONE_OBJECT_STORAGE_ID }}
+          ONE_OBJECT_URL: ${{ vars.ONE_OBJECT_URL }}
+        run: python3 action/scripts/release/mirror-release.py "$RELEASE_TAG" --assets dist

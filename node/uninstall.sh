@@ -231,6 +231,27 @@ bootstrap_sha256() {
 	fi
 }
 
+# One Object keeps only current binaries. Use the pinned GitHub release as
+# the source of the expected hash and as the fallback for any mirror miss.
+bootstrap_try_mirror_binary() {
+	bootstrap_tag="one-node-v${ONE_NODE_VERSION}"
+	[ "$ONE_NODE_RELEASE_BASE_URL" = "https://github.com/${ONE_NODE_ACTION_REPOSITORY}/releases/download/${bootstrap_tag}" ] || return 1
+	[ "${#3}" -eq 64 ] || return 1
+	bootstrap_mirror_rc=0
+	bootstrap_mirror_http=$(curl -q --proto '=https' --proto-redir '=https' --tlsv1.2 \
+		--fail --silent --location --max-redirs 5 --connect-timeout 5 --max-time 600 \
+		--speed-limit 1024 --speed-time 30 --output "$2" --write-out '%{http_code}' \
+		"https://object.aicbe.com/api/releases/${bootstrap_tag}/$1") || bootstrap_mirror_rc=$?
+	if [ "$bootstrap_mirror_rc:$bootstrap_mirror_http" = "0:200" ] && [ -s "$2" ]; then
+		[ "$(bootstrap_sha256 "$2")" != "$3" ] || return 0
+		bootstrap_warn "One Object SHA256 mismatch for $1, fetching from GitHub"
+	elif [ "$bootstrap_mirror_http" != 404 ]; then
+		bootstrap_warn "One Object download failed for $1 (HTTP $bootstrap_mirror_http, curl $bootstrap_mirror_rc), fetching from GitHub"
+	fi
+	rm -f -- "$2"
+	return 1
+}
+
 bootstrap_has_openssl3() {
 	command -v openssl >/dev/null 2>&1 || return 1
 	bootstrap_openssl_version=$(openssl version 2>/dev/null || true)

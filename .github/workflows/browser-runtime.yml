@@ -134,7 +134,7 @@ jobs:
           notes_file="$RUNNER_TEMP/one-browser-runtime-notes.md"
           if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release $RELEASE_TAG already exists; refusing to mutate it." >&2
-            exit 1
+            exec bash action/scripts/release/resume-mirror.sh "$(<"$notes_file")"
           fi
           tag_file="$RUNNER_TEMP/one-browser-runtime-tag.json"
           tag_error="$RUNNER_TEMP/one-browser-runtime-tag.err"
@@ -171,3 +171,13 @@ jobs:
           }
           printf 'Published %s with assets:\n' "$RELEASE_TAG"
           printf '  %s\n' release-assets/*
+
+      - name: Upload verified Chromium assets to One Object
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
+          ONE_OBJECT_API_KEY: ${{ secrets.ONE_OBJECT_API_KEY }}
+          ONE_OBJECT_STORAGE_ID: ${{ vars.ONE_OBJECT_STORAGE_ID }}
+          ONE_OBJECT_URL: ${{ vars.ONE_OBJECT_URL }}
+        run: python3 action/scripts/release/mirror-release.py "$RELEASE_TAG" --assets release-assets

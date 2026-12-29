@@ -665,6 +665,7 @@ function Invoke-OneNodeDownload {
         [string]$OutFile,
         [hashtable]$Headers = @{},
         [int]$TimeoutSec = 30,
+        [switch]$SingleAttempt,
         [switch]$FollowRedirects
     )
     Assert-OneNodeDownloadUri -Uri $Uri
@@ -710,6 +711,7 @@ function Invoke-OneNodeDownload {
             $retry = $statusCode -in @(408, 429) -or ($statusCode -ge 500 -and $statusCode -lt 600)
         }
         if ([System.IO.File]::Exists($OutFile)) { [System.IO.File]::Delete($OutFile) }
+        if ($SingleAttempt) { throw $reason }
         if (-not $retry -or $attempt -eq 4) { throw "$reason, attempt $attempt/4" }
         $delay = 1 -shl ($attempt - 1)
         Write-OneNodeWarning "download failed ($reason, attempt $attempt/4), retrying in ${delay}s"
@@ -937,15 +939,33 @@ function Get-OneNodeVerifiedRelease {
     if (-not $expected) { Stop-OneNodeInstaller "release checksum is missing $binaryName" }
     $binaryPath = [System.IO.Path]::Combine($WorkDirectory, 'one-node.exe')
     Write-OneNodeLog "downloading $binaryName"
-    $problem = ''
-    try {
-        Invoke-OneNodeDownload -Uri "$baseUrl/$binaryName" -OutFile $binaryPath -FollowRedirects -TimeoutSec 600
-    } catch {
-        $problem = $_.Exception.Message
+    # Only the executable is mirrored. Its expected digest still comes from
+    # the signed release manifest. Keep explicit development sources local.
+    $mirrored = $false
+    if (-not $ReleaseBaseUrl) {
+        $mirror = "https://object.aicbe.com/api/releases/one-node-v$Version/$binaryName"
+        try {
+            Invoke-OneNodeDownload -Uri $mirror -OutFile $binaryPath -FollowRedirects -TimeoutSec 600 -SingleAttempt
+            $mirrored = (Get-OneNodeFileSha256 $binaryPath) -ceq $expected
+            if (-not $mirrored) { Write-OneNodeWarning "One Object SHA256 mismatch for $binaryName, fetching from GitHub" }
+        } catch {
+            # Do not expose a temporary signed redirect in the upgrade log.
+            if ($_.Exception.Message -cne 'HTTP 404') {
+                Write-OneNodeWarning "One Object download failed for $binaryName, fetching from GitHub"
+            }
+        }
     }
-    if ($problem) { Stop-OneNodeInstaller "unable to download ${binaryName}: $problem" }
-    if ((Get-OneNodeFileSha256 $binaryPath) -cne $expected) {
-        Stop-OneNodeInstaller "binary SHA256 verification failed for $binaryName"
+    if (-not $mirrored) {
+        $problem = ''
+        try {
+            Invoke-OneNodeDownload -Uri "$baseUrl/$binaryName" -OutFile $binaryPath -FollowRedirects -TimeoutSec 600
+        } catch {
+            $problem = $_.Exception.Message
+        }
+        if ($problem) { Stop-OneNodeInstaller "unable to download ${binaryName}: $problem" }
+        if ((Get-OneNodeFileSha256 $binaryPath) -cne $expected) {
+            Stop-OneNodeInstaller "binary SHA256 verification failed for $binaryName"
+        }
     }
     $reported = Get-OneNodeBinaryVersion -Path $binaryPath
     if ($reported -cne $Version) {

@@ -51,6 +51,7 @@ case "$scope" in
       "$PROJECT_ROOT/scripts/release/tauri-build-bundle.sh"
       "$PROJECT_ROOT/scripts/lib/app.sh"
       "$PROJECT_ROOT/scripts/release/release-app.sh"
+      "$PROJECT_ROOT/scripts/release/resume-mirror.sh"
       "$PROJECT_ROOT/scripts/release/write-checksums.sh"
       "$PROJECT_ROOT/scripts/release/release-browser-runtime.sh"
       "$PROJECT_ROOT/scripts/release/browser-runtime-assets.sh"
@@ -96,6 +97,7 @@ case "$scope" in
       "$PROJECT_ROOT/scripts/release/trigger.sh"
       "$PROJECT_ROOT/scripts/release/release-browser-runtime.sh"
       "$PROJECT_ROOT/scripts/release/browser-runtime-assets.sh"
+      "$PROJECT_ROOT/scripts/release/resume-mirror.sh"
       "$PROJECT_ROOT/scripts/release/write-checksums.sh"
       "${active_tests[@]}"
       "$PROJECT_ROOT/scripts/validate.sh"
@@ -113,6 +115,7 @@ case "$scope" in
       "$PROJECT_ROOT/scripts/lib/app.sh"
       "$PROJECT_ROOT/scripts/release/release-app.sh"
       "$PROJECT_ROOT/scripts/release/release-android.sh"
+      "$PROJECT_ROOT/scripts/release/resume-mirror.sh"
       "$PROJECT_ROOT/scripts/lib/checkout.sh"
       "${active_tests[@]}"
     )
@@ -241,8 +244,8 @@ actionlint -config-file "$PROJECT_ROOT/.github/actionlint.yaml" "${active_workfl
 env -u GH_TOKEN -u GITHUB_TOKEN -u ZIZMOR_GITHUB_TOKEN zizmor --offline --quiet --config "$PROJECT_ROOT/.github/zizmor.yml" "${active_workflow_paths[@]}"
 
 legacy_name='aic''be'
-# Canonical public origins: every products.json product plus One Browser.
-canonical_origins=("https://browser.${legacy_name}.com")
+# Canonical public origins: every products.json product, One Browser and the release CDN.
+canonical_origins=("https://browser.${legacy_name}.com" "https://download.${legacy_name}.com")
 while IFS= read -r origin; do
   canonical_origins+=("$origin")
 done < <(jq -r '.[].public_url' "$PROJECT_ROOT/products.json")
@@ -262,7 +265,7 @@ unexpected_legacy_matches="$(printf '%s\n' "$legacy_matches" | grep -iE "$legacy
 if [[ -n "$unexpected_legacy_matches" ]]; then
   printf '%s\n' "$unexpected_legacy_matches"
   printf '%s\n' \
-    'Legacy product naming is allowed only in MIGRATION-SOURCES.md or the canonical origins in products.json (plus One Browser).' >&2
+    'Legacy product naming is allowed only in MIGRATION-SOURCES.md or the canonical origins in products.json (plus One Browser and the release CDN).' >&2
   exit 1
 fi
 

@@ -17,6 +17,8 @@
 # pushed to the App repository once the build succeeded.
 set -Eeuo pipefail
 umask 077
+# Pass the release credential only to the mirror, never to Gradle or pnpm.
+export -n ONE_OBJECT_API_KEY
 
 PROJECT_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=scripts/lib/git-remote.sh
@@ -68,6 +70,7 @@ printf '%s Android release: %s from %s branch %s, built locally (%s)\n' \
   "$APP_TITLE" "$release_tag" "$APP_REPOSITORY" "$app_ref" "$app_dir" >&2
 printf 'Assets: %s%s + SHA256SUMS on %s\n' "$asset_name" \
   "$([[ -n "$APP_ANDROID_UPDATER_KEY" ]] && printf ' (+ .sig, android.json)')" "$ACTION_REPOSITORY" >&2
+printf 'One Object: upload the signed release assets after GitHub publication\n' >&2
 [[ -z "$r2_bucket" ]] || printf 'Also uploaded to R2: %s/%s%s\n' "$r2_bucket" "$r2_prefix" "$asset_name" >&2
 [[ "$APP_STAMP_SOURCE" != true ]] ||
   printf 'Version %s is committed and pushed to %s branch %s after the build\n' \
@@ -81,8 +84,11 @@ case "${DRY_RUN:-true}" in
   *) die 'DRY_RUN must be true or false' ;;
 esac
 
+[[ -n "${ONE_OBJECT_API_KEY:-}" && -n "${ONE_OBJECT_STORAGE_ID:-}" ]] ||
+  die 'Configure both ONE_OBJECT_API_KEY and ONE_OBJECT_STORAGE_ID before releasing Android'
 require_tool git
 require_tool gh
+require_tool python3
 require_tool make
 require_tool node
 require_tool pnpm
@@ -134,17 +140,26 @@ release_notes() {
   printf '\nVerify: `shasum -a 256 -c SHA256SUMS`'
 }
 
+mirror_release() {
+  ONE_OBJECT_API_KEY="${ONE_OBJECT_API_KEY:-}" python3 \
+    "$PROJECT_ROOT/scripts/release/mirror-release.py" "$release_tag" "$@" ||
+    die "GitHub Release already published. Retry only: python3 scripts/release/mirror-release.py $release_tag"
+}
+
 existing="$(mktemp)"
 trap 'rm -f "$existing"' EXIT
-if gh release view "$release_tag" --repo "$ACTION_REPOSITORY" --json body,assets,isDraft,isPrerelease >"$existing" 2>&1; then
-  # A retry can finish the desktop trigger for the same sources after the APK was published.
-  if [[ -n "$expected_action_sha" ]] &&
-    jq -e --arg notes "$(release_notes)" --arg apk "$asset_name" --arg key "$APP_ANDROID_UPDATER_KEY" '
-      .body == $notes and .isDraft == false and .isPrerelease == false
+if gh release view "$release_tag" --repo "$ACTION_REPOSITORY" --json tagName,body,assets,isDraft,isPrerelease >"$existing" 2>&1; then
+  # Resume a matching local release without rebuilding, stamping or republishing.
+  if jq -e --arg tag "$release_tag" --arg notes "$(release_notes)" --arg apk "$asset_name" --arg key "$APP_ANDROID_UPDATER_KEY" '
+      .tagName == $tag and (.body | gsub("\r\n"; "\n") | sub("\n+$"; "")) == $notes
+      and .isDraft == false and .isPrerelease == false
       and ([.assets[].name] | index($apk) != null and index("SHA256SUMS") != null
         and ($key == "" or (index($apk + ".sig") != null and index("android.json") != null)))
-    ' "$existing" >/dev/null; then
+    ' "$existing" >/dev/null &&
+    gh api "repos/$ACTION_REPOSITORY/git/ref/tags/$release_tag" |
+      jq -e --arg sha "$action_sha" '.object.type == "commit" and .object.sha == $sha' >/dev/null; then
     printf 'Android release %s already published for these sources\n' "$release_tag"
+    mirror_release
     exit 0
   fi
   die "Release $release_tag already exists; choose a new VERSION"
@@ -228,8 +243,9 @@ else
 fi
 trap 'rm -f "$existing"; rm -rf "$assets"' EXIT
 
-# R2 first: once the release exists the backend offers it, so the file must already be there.
+# Transitional, opt-in only for a backend pinned to ONE_NODE_ANDROID_DOWNLOAD_URL.
 if [[ -n "$r2_bucket" ]]; then
+  printf 'Warning: ANDROID_R2_BUCKET publishes an additional versioned APK outside One Object retention.\n' >&2
   printf 'Uploading %s to R2 %s/%s...\n' "$asset_name" "$r2_bucket" "$r2_prefix" >&2
   (cd -- "$app_dir" && pnpm dlx wrangler@4 r2 object put "$r2_bucket/$r2_prefix$asset_name" --remote \
     --file "$assets/$asset_name" --content-type application/vnd.android.package-archive \
@@ -240,3 +256,4 @@ gh release create "$release_tag" --repo "$ACTION_REPOSITORY" --target "$action_s
   --title "$APP_TITLE Android $VERSION" --notes "$(release_notes)" \
   "${upload[@]}" "$assets/SHA256SUMS"
 printf 'Published https://github.com/%s/releases/tag/%s\n' "$ACTION_REPOSITORY" "$release_tag"
+mirror_release --assets "$assets"

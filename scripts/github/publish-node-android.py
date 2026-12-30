@@ -24,9 +24,10 @@ def api(route, *args):
 
 
 def verify_apk(path, version):
-    sdk = Path(os.environ["ANDROID_HOME"]) / "build-tools"
-    builds = [p for p in sdk.iterdir() if re.fullmatch(r"\d+\.\d+\.\d+", p.name)]
-    tools = max(builds, key=lambda p: tuple(map(int, p.name.split("."))))
+    # Match the SDK used to sign and verify the release locally. The
+    # human-readable --print-certs labels vary across Build Tools versions.
+    tools = Path(os.environ["ANDROID_HOME"]) / "build-tools" / "36.1.0"
+    require((tools / "apksigner").is_file(), "Android Build Tools 36.1.0 required")
     report = subprocess.check_output(
         [tools / "apksigner", "verify", "--min-sdk-version", "26", "--print-certs", path],
         text=True,

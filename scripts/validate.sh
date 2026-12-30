@@ -51,6 +51,7 @@ case "$scope" in
       "$PROJECT_ROOT/scripts/release/tauri-build-bundle.sh"
       "$PROJECT_ROOT/scripts/lib/app.sh"
       "$PROJECT_ROOT/scripts/release/release-app.sh"
+      "$PROJECT_ROOT/scripts/release/release-android.sh"
       "$PROJECT_ROOT/scripts/release/resume-mirror.sh"
       "$PROJECT_ROOT/scripts/release/write-checksums.sh"
       "$PROJECT_ROOT/scripts/release/release-browser-runtime.sh"
@@ -119,7 +120,7 @@ case "$scope" in
       "$PROJECT_ROOT/scripts/lib/checkout.sh"
       "${active_tests[@]}"
     )
-    active_workflows=(reusable-publish-tauri-app.yml)
+    active_workflows=(reusable-publish-tauri-app.yml node-app-android.yml)
     for app in $(jq -r 'keys[]' "$PROJECT_ROOT/apps.json"); do
       active_workflows+=("$app-app.yml")
     done

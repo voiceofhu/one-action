@@ -84,8 +84,24 @@ case "${DRY_RUN:-true}" in
   *) die 'DRY_RUN must be true or false' ;;
 esac
 
-[[ -n "${ONE_OBJECT_API_KEY:-}" && -n "${ONE_OBJECT_STORAGE_ID:-}" ]] ||
-  die 'Configure both ONE_OBJECT_API_KEY and ONE_OBJECT_STORAGE_ID before releasing Android'
+publish_mode=${ANDROID_PUBLISH:-auto}
+if [[ "$publish_mode" == auto ]]; then
+  publish_mode=local
+  if [[ "$APP_KEY" == node && -z "$r2_bucket" && -z "${ONE_OBJECT_API_KEY:-}" ]]; then
+    publish_mode=actions
+  fi
+fi
+case "$publish_mode" in
+  actions)
+    [[ "$APP_KEY" == node && -n "$APP_ANDROID_UPDATER_KEY" && -z "$r2_bucket" ]] ||
+      die 'Actions publishing requires One Node, its updater signature and no R2 override'
+    ;;
+  local)
+    [[ -n "${ONE_OBJECT_API_KEY:-}" && -n "${ONE_OBJECT_STORAGE_ID:-}" ]] ||
+      die 'Configure both ONE_OBJECT_API_KEY and ONE_OBJECT_STORAGE_ID before local mirroring'
+    ;;
+  *) die 'ANDROID_PUBLISH must be actions, local or auto' ;;
+esac
 require_tool git
 require_tool gh
 require_tool python3
@@ -146,9 +162,27 @@ mirror_release() {
     die "GitHub Release already published. Retry only: python3 scripts/release/mirror-release.py $release_tag"
 }
 
+dispatch_android() {
+  local release_id=$1 manifest_sha=$2
+  [[ "$release_id" =~ ^[1-9][0-9]*$ && "$manifest_sha" =~ ^[0-9a-f]{64}$ ]] ||
+    die 'Missing draft ID or SHA256SUMS digest'
+  printf 'Dispatching verified Android publication for %s (draft %s)\n' "$release_tag" "$release_id"
+  gh workflow run node-app-android.yml --repo "$ACTION_REPOSITORY" --ref main \
+    -f "version=$VERSION" -f "release_id=$release_id" -f "app_sha=$app_sha" -f "manifest_sha=$manifest_sha"
+}
+
 existing="$(mktemp)"
 trap 'rm -f "$existing"' EXIT
-if gh release view "$release_tag" --repo "$ACTION_REPOSITORY" --json tagName,body,assets,isDraft,isPrerelease >"$existing" 2>&1; then
+if gh release view "$release_tag" --repo "$ACTION_REPOSITORY" --json tagName,body,assets,isDraft,isPrerelease,databaseId,targetCommitish >"$existing" 2>&1; then
+  if [[ "$publish_mode" == actions ]]; then
+    jq -e --arg tag "$release_tag" --arg sha "$action_sha" --arg notes "$(release_notes)" '
+      .tagName == $tag and .isDraft and (.isPrerelease | not) and .targetCommitish == $sha
+      and (.body | gsub("\r\n"; "\n") | sub("\n+$"; "")) == $notes
+    ' "$existing" >/dev/null || die "Release $release_tag already exists. Retry a failed mirror from its Actions run."
+    dispatch_android "$(jq -r .databaseId "$existing")" \
+      "$(jq -r '.assets[] | select(.name=="SHA256SUMS") | .digest | sub("^sha256:";"")' "$existing")"
+    exit 0
+  fi
   # Resume a matching local release without rebuilding, stamping or republishing.
   if jq -e --arg tag "$release_tag" --arg notes "$(release_notes)" --arg apk "$asset_name" --arg key "$APP_ANDROID_UPDATER_KEY" '
       .tagName == $tag and (.body | gsub("\r\n"; "\n") | sub("\n+$"; "")) == $notes
@@ -250,6 +284,15 @@ if [[ -n "$r2_bucket" ]]; then
   (cd -- "$app_dir" && pnpm dlx wrangler@4 r2 object put "$r2_bucket/$r2_prefix$asset_name" --remote \
     --file "$assets/$asset_name" --content-type application/vnd.android.package-archive \
     --cache-control 'public, max-age=31536000, immutable') || die 'R2 upload failed'
+fi
+
+if [[ "$publish_mode" == actions ]]; then
+  gh release create "$release_tag" --repo "$ACTION_REPOSITORY" --target "$action_sha" --draft \
+    --title "$APP_TITLE Android $VERSION" --notes "$(release_notes)" \
+    "${upload[@]}" "$assets/SHA256SUMS"
+  draft_id="$(gh release view "$release_tag" --repo "$ACTION_REPOSITORY" --json databaseId -q .databaseId)"
+  dispatch_android "$draft_id" "$(shasum -a 256 "$assets/SHA256SUMS" | cut -d ' ' -f 1)"
+  exit 0
 fi
 
 gh release create "$release_tag" --repo "$ACTION_REPOSITORY" --target "$action_sha" \

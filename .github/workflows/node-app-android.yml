@@ -1,0 +1,60 @@
+name: One Node Android
+run-name: Publish One Node Android ${{ inputs.version }}
+
+'on':
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Android version
+        required: true
+        type: string
+      release_id:
+        description: Numeric ID of the signed draft
+        required: true
+        type: string
+      app_sha:
+        description: Published One Node App commit
+        required: true
+        type: string
+      manifest_sha:
+        description: SHA-256 of the locally verified SHA256SUMS
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: node-android-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'voiceofhu/one-action' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout release tools
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify signed draft and publish
+        id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          RELEASE_ID: ${{ inputs.release_id }}
+          APP_SHA: ${{ inputs.app_sha }}
+          MANIFEST_SHA: ${{ inputs.manifest_sha }}
+          MIRROR_CONFIGURED: ${{ secrets.ONE_OBJECT_API_KEY != '' && vars.ONE_OBJECT_STORAGE_ID != '' }}
+        run: python3 scripts/github/publish-node-android.py
+      - name: Mirror the verified Android assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.publish.outputs.tag }}
+          ONE_OBJECT_API_KEY: ${{ secrets.ONE_OBJECT_API_KEY }}
+          ONE_OBJECT_STORAGE_ID: ${{ vars.ONE_OBJECT_STORAGE_ID }}
+          ONE_OBJECT_URL: ${{ vars.ONE_OBJECT_URL }}
+        run: python3 scripts/release/mirror-release.py "$RELEASE_TAG" --assets release-assets

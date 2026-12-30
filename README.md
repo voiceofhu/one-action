@@ -93,7 +93,7 @@ DMG、更新包和签名各占一个位置。Browser Runtime 只更新本次包�
    `ONE_OBJECT_RELEASE_APP_ID` 为授权 ID、`ONE_OBJECT_RELEASE_STORAGE_ID` 为接入 ID，先完成数据库迁移和服务部署。
 2. 在 One Action 仓库的 Actions Secrets 添加 `ONE_OBJECT_API_KEY`，在 Actions Variables 添加
    `ONE_OBJECT_STORAGE_ID`，值为同一接入 ID。可选变量 `ONE_OBJECT_URL` 默认为 `https://object.aicbe.com`。
-   本地 Android 发布及独立补传使用同名环境变量，需要 Python 3.8+ 和已登录的 `gh`。密钥只供发布端使用。
+   选择本地镜像模式或独立补传时使用同名环境变量，需要 Python 3.8+ 和已登录的 `gh`。密钥只供发布端使用。
 3. 公开下载地址为 `https://object.aicbe.com/api/releases/{tag}/{name}`。命中时返回 307，默认指向
    60 秒有效的私有存储签名地址。规划中的专用 CDN 为 `https://download.aicbe.com`，绑定独立公开桶后，
    再将其根地址写入服务端 `ONE_OBJECT_RELEASE_CDN_URL`。不要公开含其他应用文件的桶。下载端只保存版本和原始文件名，
@@ -104,7 +104,7 @@ DMG、更新包和签名各占一个位置。Browser Runtime 只更新本次包�
 缺少授权配置、校验不符或上传失败都会让上传步骤报错。已成功发布的 GitHub Release 继续保留。
 桌面端和 Runtime 在 Actions 中选择 **Re-run failed jobs**。发布作业核对原标签、提交和来源说明，
 复用本次构建的包，桌面端取回归档时生成的清单，避免日期变化导致摘要不同。不要重新运行已成功的源码准备作业。
-本地 Android 在同一份已发布源码上以原 `VERSION` 运行相同发布命令即可恢复。
+Android 使用 Actions 模式时重跑原工作流的失败作业。使用本地镜像模式时，在同一份已发布源码上以原 `VERSION` 运行相同发布命令即可恢复。
 在已配置环境变量的 One Action 工作区，用实际的公开 Release 标签单独恢复，无需重新编译、签名或推送发布标签。
 
 ```bash
@@ -269,6 +269,7 @@ Android 签名密钥保存在客户端目录的 `android-signing/`，应用内�
 ```bash
 make deploy-node-android                  # 版本默认上海时间，或 VERSION=...
 make deploy-node-android DRY_RUN=true     # 只看计划
+make deploy-node-android ANDROID_PUBLISH=actions  # 本机签名，Actions 发布并镜像
 ```
 
 `make deploy-node-apk` 和 `make deploy-node-andorid` 也可进入同一个 Android 发布流程。
@@ -277,7 +278,13 @@ make deploy-node-android DRY_RUN=true     # 只看计划
 `deploy-<key>-app` 相同），Release `one-<key>-android-v<version>` 不存在，再在工作区写入版本、运行客户端的
 `make android-release-apk`（需 JDK 17、Android SDK/NDK、Rust Android target），用 `apksigner verify` 校验签名、
 `aapt2` 校验 `versionName`。通过后（`stamp_source` 时）提交并推送版本，再用本机 `gh` 在 one-action 上创建绑定当前
-Action SHA 的 Release。One Node 发布 `one-node-android-<version>.apk`、`SHA256SUMS`、APK 的 minisign
+Action SHA 的 Release。若本机没有 `ONE_OBJECT_API_KEY` 且未指定 R2，One Node 默认只将四个产物上传到草稿，
+随后从 `main` 触发 `node-app-android.yml`。本地命令返回表示已提交发布任务，须在 Actions 确认最终结果。
+工作流要求触发者与草稿作者一致，校验草稿 ID、版本、来源提交、签名证书、更新清单和本地校验文件摘要。
+只有校验通过才将草稿公开并调用 One Object。草稿上传后若触发失败，在相同提交上用相同版本重试。
+已配置专用本地镜像凭据的环境可指定 `ANDROID_PUBLISH=local`。保留本机签名密钥，切勿上传签名目录。
+
+One Node 发布 `one-node-android-<version>.apk`、`SHA256SUMS`、APK 的 minisign
 签名和 `android.json` 更新清单。宣传页的 Android 下载入口和应用内更新都从 One Node 后端读取新版本。
 默认只通过 One Object 同步 APK、签名、更新清单和校验文件。仅在旧后端仍设置 `ONE_NODE_ANDROID_DOWNLOAD_URL`
 的过渡期间，显式设置 `ANDROID_R2_BUCKET` 并让 `ANDROID_R2_PREFIX`（默认 `one-node/android/`）匹配下载路径。
